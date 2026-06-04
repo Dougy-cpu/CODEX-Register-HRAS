@@ -4,6 +4,7 @@ import { PASS_PRICES } from "./pricing";
 interface BookingForPdf {
   id: number;
   orderReference: string | null;
+  status?: string | null;
   passType: string;
   quantity: number;
   subtotalAmount: string | null;
@@ -25,6 +26,12 @@ interface BookingForPdf {
   billingPhone?: string | null;
   billingVatNumber?: string | null;
   poNumber?: string | null;
+  paymentMethod?: string | null;
+  paidAt?: Date | null;
+  stripePaymentIntentId?: string | null;
+  stripeInvoiceId?: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
   createdAt: Date;
 }
 
@@ -42,6 +49,13 @@ const passLabels: Record<string, string> = {
   business: "Business Pass, HR Analytics Summit",
 };
 
+function formatCardBrand(brand: string): string {
+  return brand
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+    .trim();
+}
+
 export function generatePdfReceipt(
   booking: BookingForPdf,
   attendees: AttendeeForPdf[],
@@ -57,11 +71,19 @@ export function generatePdfReceipt(
     const formatCurrency = (n: number) => `£${n.toFixed(2)}`;
 
     const lead = attendees.find((a) => a.isLead) || attendees[0];
-    const dateStr = new Date().toLocaleDateString("en-GB", {
+    const receiptDate = booking.paidAt ? new Date(booking.paidAt) : new Date();
+    const dateStr = receiptDate.toLocaleDateString("en-GB", {
       day: "numeric",
       month: "long",
       year: "numeric",
     });
+    const paidDateStr = booking.paidAt
+      ? new Date(booking.paidAt).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
+      : null;
 
     // booking.subtotalAmount IS subtotalAfterDiscounts (stored post-discount).
     const subtotalAfterDiscounts = parseFloat(booking.subtotalAmount?.toString() || "0");
@@ -101,6 +123,35 @@ export function generatePdfReceipt(
     doc.text(`Booking Reference: ${booking.orderReference || `#${booking.id}`}`);
     if (booking.poNumber) {
       doc.text(`PO Number: ${booking.poNumber}`);
+    }
+
+    doc.moveDown(0.5);
+    doc.fontSize(12).fillColor("#000").text("Payment Details:", { underline: true });
+    doc.fontSize(11).fillColor("#333");
+    if (booking.status === "paid") {
+      doc.text("Payment Status: Paid");
+    } else if (booking.status === "invoiced") {
+      doc.text("Payment Status: Invoice issued, payment pending");
+    }
+    if (booking.paymentMethod === "card") {
+      doc.text("Payment Method: Card via Stripe");
+      if (booking.cardBrand && booking.cardLast4) {
+        doc.text(`Card: ${formatCardBrand(booking.cardBrand)} ending ${booking.cardLast4}`);
+      }
+      if (paidDateStr) {
+        doc.text(`Payment Received: ${paidDateStr}`);
+      }
+      if (booking.stripePaymentIntentId) {
+        doc.text(`Payment Reference: ${booking.stripePaymentIntentId}`);
+      }
+    } else if (booking.paymentMethod === "invoice") {
+      doc.text("Payment Method: Invoice");
+      if (paidDateStr) {
+        doc.text(`Payment Received: ${paidDateStr}`);
+      }
+      if (booking.stripeInvoiceId) {
+        doc.text(`Invoice Reference: ${booking.stripeInvoiceId}`);
+      }
     }
 
     doc.moveDown(1);
