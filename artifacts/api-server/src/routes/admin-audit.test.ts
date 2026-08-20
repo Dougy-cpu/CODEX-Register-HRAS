@@ -754,9 +754,10 @@ describe("admin audit trail — integration", () => {
     const sheet = workbook.getWorksheet("Registrations");
     expect(sheet).toBeDefined();
     expect(sheet?.actualRowCount).toBe(2);
-    expect(Array.from({ length: 22 }, (_, index) => sheet?.getCell(1, index + 1).value)).toEqual([
+    expect(Array.from({ length: 24 }, (_, index) => sheet?.getCell(1, index + 1).value)).toEqual([
       "Booking Reference",
       "Status",
+      "Entry Source",
       "Pass Type",
       "Qty",
       "Subtotal (ex VAT) £",
@@ -775,6 +776,7 @@ describe("admin audit trail — integration", () => {
       "Work Email",
       "Phone",
       "Dietary / Access",
+      "Attendee Notes",
       "GDPR Consent",
       "Registered At",
     ]);
