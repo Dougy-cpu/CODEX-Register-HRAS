@@ -17,13 +17,17 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AcknowledgeSponsorDocumentBody,
+  ActivateSponsorScannerDeviceBody,
   AdminBookingWithAttendees,
+  AdminDownloadSponsorAssetParams,
   AdminLoginBody,
   AdminLoginResponse,
   AdminRegistrationStatusUpdateBody,
   AdminRegistrationStatusUpdateResult,
   AdminStats,
   Attendee,
+  AuthoriseScannerRepBody,
   Booking,
   BookingWithAttendees,
   BulkRemindBody,
@@ -36,38 +40,101 @@ import type {
   CreatePromoCodeBody,
   CreateStripeSessionBody,
   DiscountTier,
+  DownloadAllSponsorBackupBatchBody,
+  DownloadSponsorAssetSelectionBody,
   EmailLogList,
+  EmailPreview,
   EmailTemplate,
   ErrorResponse,
   EventSettings,
   EventSettingsUpdate,
+  ExportAdminSponsorLeadsParams,
   ExportRegistrationsParams,
+  ExportSponsorLeadsParams,
   GetBookingPricingParams,
+  GetScannerRoster200,
+  GetScannerRosterBody,
+  GetSponsorAttention200,
+  GetSponsorScannerTeam200,
   HealthStatus,
   InvoiceResponse,
+  LeadAnnotationInput,
+  LeadScannerAdminOverview,
+  ListAdminSponsorAssetLibrary200,
+  ListAdminSponsorAssetLibraryParams,
+  ListAdminSponsorLeads200,
+  ListAdminSponsorLeadsParams,
   ListEmailLogsParams,
+  ListLeadScannerAttendees200,
   ListRegistrationsParams,
+  ListScannerLeads200,
+  ListSponsorAssets200,
+  ListSponsorAssetsParams,
+  ListSponsorLeads200,
+  ListSponsors200,
+  ListSponsorsParams,
   ListUnpaidInvoicesParams,
+  LookupScannerBadgeBody,
   ManualRegistrationBody,
+  PlanAllSponsorBackup200,
+  PlanAllSponsorBackupBody,
   PricingBreakdown,
   PricingRequest,
   PromoCode,
   PromoCodeValidationResult,
   PublicEventSettings,
+  RecoverSponsorScannerBody,
   RegistrationEmailResendResult,
   RegistrationList,
   RegistrationRedeliveryResult,
+  ReplaceSponsorAssetBody,
+  ReplaceSponsorWorkspaceAssetBody,
+  RequestMoreSponsorPassesBody,
+  ResolveSponsorPassRequestBody,
+  ReviewSponsorSessionBody,
+  RevokeSponsorScannerDeviceBody,
+  RotateSponsorAccess200,
+  ScannerActivation,
+  ScannerBootstrap,
+  ScannerLookupAttendee,
+  ScannerOfflinePack,
+  ScannerReadinessInput,
+  ScannerRepCredential,
+  ScannerRepGrant,
+  ScannerSyncRequest,
+  ScannerSyncResponse,
+  SendSponsorWelcome200,
+  SendSponsorWelcomeBody,
+  ShareRegisteredScannerBody,
+  SponsorAsset,
+  SponsorAssetUpload,
+  SponsorContact,
+  SponsorLead,
+  SponsorOnsiteContactInput,
+  SponsorSession,
+  SponsorSessionEntitlementInput,
+  SponsorSessionInput,
+  SponsorStaff,
+  SponsorStaffInput,
+  SponsorTask,
+  SponsorUpsert,
+  SponsorWorkspaceAdmin,
+  SponsorWorkspacePublic,
   StripeSessionResponse,
   SuccessResponse,
   TestEmailBody,
   UnpaidInvoiceList,
   UnpaidInvoicesSummary,
+  UpdateAdminSponsorTaskBody,
   UpdateAttendeeBody,
+  UpdateAttendeeLeadSharingBody,
   UpdateBookingBody,
   UpdateDiscountTiersBody,
   UpdateEmailTemplateBody,
   UpdatePromoCodeBody,
   UpdateRegistrationStatus502,
+  UpdateScannerReadiness200,
+  UpdateSponsorAssetStatusBody,
   ValidatePromoCodeBody,
 } from "./api.schemas";
 
@@ -424,6 +491,11 @@ export function useGetBooking<
 }
 
 /**
+ * Public booking-session updates are permitted only while the booking is
+partial or pending_payment. A booking that becomes non-editable before
+the update is saved returns 409. Authenticated admin updates and the
+separate management-token billing flow retain their existing behaviour.
+
  * @summary Update booking details (payment method, promo code, step progress)
  */
 export const getUpdateBookingUrl = (id: number) => {
@@ -3956,6 +4028,5229 @@ export function useGetAdminStats<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetAdminStatsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List sponsor records with progress and allocation usage
+ */
+export const getListSponsorsUrl = (params?: ListSponsorsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/sponsors?${stringifiedParams}`
+    : `/api/admin/sponsors`;
+};
+
+export const listSponsors = async (
+  params?: ListSponsorsParams,
+  options?: RequestInit,
+): Promise<ListSponsors200> => {
+  return customFetch<ListSponsors200>(getListSponsorsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSponsorsQueryKey = (params?: ListSponsorsParams) => {
+  return [`/api/admin/sponsors`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSponsorsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSponsors>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListSponsorsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsors>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSponsorsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSponsors>>> = ({ signal }) =>
+    listSponsors(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSponsors>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSponsorsQueryResult = NonNullable<Awaited<ReturnType<typeof listSponsors>>>;
+export type ListSponsorsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List sponsor records with progress and allocation usage
+ */
+
+export function useListSponsors<
+  TData = Awaited<ReturnType<typeof listSponsors>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListSponsorsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsors>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSponsorsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a draft sponsor record
+ */
+export const getCreateSponsorUrl = () => {
+  return `/api/admin/sponsors`;
+};
+
+export const createSponsor = async (
+  sponsorUpsert: SponsorUpsert,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(getCreateSponsorUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorUpsert),
+  });
+};
+
+export const getCreateSponsorMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSponsor>>,
+    TError,
+    { data: BodyType<SponsorUpsert> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSponsor>>,
+  TError,
+  { data: BodyType<SponsorUpsert> },
+  TContext
+> => {
+  const mutationKey = ["createSponsor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSponsor>>,
+    { data: BodyType<SponsorUpsert> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createSponsor(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSponsorMutationResult = NonNullable<Awaited<ReturnType<typeof createSponsor>>>;
+export type CreateSponsorMutationBody = BodyType<SponsorUpsert>;
+export type CreateSponsorMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Create a draft sponsor record
+ */
+export const useCreateSponsor = <TError = ErrorType<ErrorResponse>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSponsor>>,
+    TError,
+    { data: BodyType<SponsorUpsert> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSponsor>>,
+  TError,
+  { data: BodyType<SponsorUpsert> },
+  TContext
+> => {
+  return useMutation(getCreateSponsorMutationOptions(options));
+};
+
+/**
+ * @summary Get a complete sponsor administration record
+ */
+export const getGetAdminSponsorUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}`;
+};
+
+export const getAdminSponsor = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(getGetAdminSponsorUrl(sponsorId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAdminSponsorQueryKey = (sponsorId: number) => {
+  return [`/api/admin/sponsors/${sponsorId}`] as const;
+};
+
+export const getGetAdminSponsorQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAdminSponsor>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof getAdminSponsor>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAdminSponsorQueryKey(sponsorId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminSponsor>>> = ({ signal }) =>
+    getAdminSponsor(sponsorId, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!sponsorId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAdminSponsor>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAdminSponsorQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminSponsor>>>;
+export type GetAdminSponsorQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get a complete sponsor administration record
+ */
+
+export function useGetAdminSponsor<
+  TData = Awaited<ReturnType<typeof getAdminSponsor>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof getAdminSponsor>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAdminSponsorQueryOptions(sponsorId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update sponsor details, allocations, contacts, deadlines or status
+ */
+export const getUpdateAdminSponsorUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}`;
+};
+
+export const updateAdminSponsor = async (
+  sponsorId: number,
+  sponsorUpsert: SponsorUpsert,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(getUpdateAdminSponsorUrl(sponsorId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorUpsert),
+  });
+};
+
+export const getUpdateAdminSponsorMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsor>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorUpsert> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAdminSponsor>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorUpsert> },
+  TContext
+> => {
+  const mutationKey = ["updateAdminSponsor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAdminSponsor>>,
+    { sponsorId: number; data: BodyType<SponsorUpsert> }
+  > = (props) => {
+    const { sponsorId, data } = props ?? {};
+
+    return updateAdminSponsor(sponsorId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAdminSponsorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAdminSponsor>>
+>;
+export type UpdateAdminSponsorMutationBody = BodyType<SponsorUpsert>;
+export type UpdateAdminSponsorMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Update sponsor details, allocations, contacts, deadlines or status
+ */
+export const useUpdateAdminSponsor = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsor>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorUpsert> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateAdminSponsor>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorUpsert> },
+  TContext
+> => {
+  return useMutation(getUpdateAdminSponsorMutationOptions(options));
+};
+
+/**
+ * @summary Transactionally confirm a draft sponsor and create codes and checklist
+ */
+export const getConfirmSponsorUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/confirm`;
+};
+
+export const confirmSponsor = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(getConfirmSponsorUrl(sponsorId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getConfirmSponsorMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof confirmSponsor>>,
+    TError,
+    { sponsorId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof confirmSponsor>>,
+  TError,
+  { sponsorId: number },
+  TContext
+> => {
+  const mutationKey = ["confirmSponsor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof confirmSponsor>>,
+    { sponsorId: number }
+  > = (props) => {
+    const { sponsorId } = props ?? {};
+
+    return confirmSponsor(sponsorId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ConfirmSponsorMutationResult = NonNullable<Awaited<ReturnType<typeof confirmSponsor>>>;
+
+export type ConfirmSponsorMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Transactionally confirm a draft sponsor and create codes and checklist
+ */
+export const useConfirmSponsor = <TError = ErrorType<ErrorResponse>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof confirmSponsor>>,
+    TError,
+    { sponsorId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof confirmSponsor>>,
+  TError,
+  { sponsorId: number },
+  TContext
+> => {
+  return useMutation(getConfirmSponsorMutationOptions(options));
+};
+
+/**
+ * @summary Revoke existing sponsor sessions and issue a new private link
+ */
+export const getRotateSponsorAccessUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/access/rotate`;
+};
+
+export const rotateSponsorAccess = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<RotateSponsorAccess200> => {
+  return customFetch<RotateSponsorAccess200>(getRotateSponsorAccessUrl(sponsorId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRotateSponsorAccessMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rotateSponsorAccess>>,
+    TError,
+    { sponsorId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rotateSponsorAccess>>,
+  TError,
+  { sponsorId: number },
+  TContext
+> => {
+  const mutationKey = ["rotateSponsorAccess"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rotateSponsorAccess>>,
+    { sponsorId: number }
+  > = (props) => {
+    const { sponsorId } = props ?? {};
+
+    return rotateSponsorAccess(sponsorId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RotateSponsorAccessMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rotateSponsorAccess>>
+>;
+
+export type RotateSponsorAccessMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Revoke existing sponsor sessions and issue a new private link
+ */
+export const useRotateSponsorAccess = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rotateSponsorAccess>>,
+    TError,
+    { sponsorId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof rotateSponsorAccess>>,
+  TError,
+  { sponsorId: number },
+  TContext
+> => {
+  return useMutation(getRotateSponsorAccessMutationOptions(options));
+};
+
+/**
+ * @summary Render the sponsor welcome email using current live sponsor data
+ */
+export const getPreviewSponsorWelcomeUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/welcome/preview`;
+};
+
+export const previewSponsorWelcome = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<EmailPreview> => {
+  return customFetch<EmailPreview>(getPreviewSponsorWelcomeUrl(sponsorId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getPreviewSponsorWelcomeQueryKey = (sponsorId: number) => {
+  return [`/api/admin/sponsors/${sponsorId}/welcome/preview`] as const;
+};
+
+export const getPreviewSponsorWelcomeQueryOptions = <
+  TData = Awaited<ReturnType<typeof previewSponsorWelcome>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof previewSponsorWelcome>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getPreviewSponsorWelcomeQueryKey(sponsorId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof previewSponsorWelcome>>> = ({ signal }) =>
+    previewSponsorWelcome(sponsorId, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!sponsorId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof previewSponsorWelcome>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type PreviewSponsorWelcomeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof previewSponsorWelcome>>
+>;
+export type PreviewSponsorWelcomeQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Render the sponsor welcome email using current live sponsor data
+ */
+
+export function usePreviewSponsorWelcome<
+  TData = Awaited<ReturnType<typeof previewSponsorWelcome>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof previewSponsorWelcome>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getPreviewSponsorWelcomeQueryOptions(sponsorId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Explicitly send the reviewed sponsor welcome email
+ */
+export const getSendSponsorWelcomeUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/welcome/send`;
+};
+
+export const sendSponsorWelcome = async (
+  sponsorId: number,
+  sendSponsorWelcomeBody: SendSponsorWelcomeBody,
+  options?: RequestInit,
+): Promise<SendSponsorWelcome200> => {
+  return customFetch<SendSponsorWelcome200>(getSendSponsorWelcomeUrl(sponsorId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sendSponsorWelcomeBody),
+  });
+};
+
+export const getSendSponsorWelcomeMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendSponsorWelcome>>,
+    TError,
+    { sponsorId: number; data: BodyType<SendSponsorWelcomeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendSponsorWelcome>>,
+  TError,
+  { sponsorId: number; data: BodyType<SendSponsorWelcomeBody> },
+  TContext
+> => {
+  const mutationKey = ["sendSponsorWelcome"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendSponsorWelcome>>,
+    { sponsorId: number; data: BodyType<SendSponsorWelcomeBody> }
+  > = (props) => {
+    const { sponsorId, data } = props ?? {};
+
+    return sendSponsorWelcome(sponsorId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendSponsorWelcomeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendSponsorWelcome>>
+>;
+export type SendSponsorWelcomeMutationBody = BodyType<SendSponsorWelcomeBody>;
+export type SendSponsorWelcomeMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Explicitly send the reviewed sponsor welcome email
+ */
+export const useSendSponsorWelcome = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendSponsorWelcome>>,
+    TError,
+    { sponsorId: number; data: BodyType<SendSponsorWelcomeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendSponsorWelcome>>,
+  TError,
+  { sponsorId: number; data: BodyType<SendSponsorWelcomeBody> },
+  TContext
+> => {
+  return useMutation(getSendSponsorWelcomeMutationOptions(options));
+};
+
+/**
+ * @summary Update a sponsor deliverable tracker status
+ */
+export const getUpdateAdminSponsorTaskUrl = (sponsorId: number, taskId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/tasks/${taskId}`;
+};
+
+export const updateAdminSponsorTask = async (
+  sponsorId: number,
+  taskId: number,
+  updateAdminSponsorTaskBody: UpdateAdminSponsorTaskBody,
+  options?: RequestInit,
+): Promise<SponsorTask> => {
+  return customFetch<SponsorTask>(getUpdateAdminSponsorTaskUrl(sponsorId, taskId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateAdminSponsorTaskBody),
+  });
+};
+
+export const getUpdateAdminSponsorTaskMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsorTask>>,
+    TError,
+    { sponsorId: number; taskId: number; data: BodyType<UpdateAdminSponsorTaskBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAdminSponsorTask>>,
+  TError,
+  { sponsorId: number; taskId: number; data: BodyType<UpdateAdminSponsorTaskBody> },
+  TContext
+> => {
+  const mutationKey = ["updateAdminSponsorTask"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAdminSponsorTask>>,
+    { sponsorId: number; taskId: number; data: BodyType<UpdateAdminSponsorTaskBody> }
+  > = (props) => {
+    const { sponsorId, taskId, data } = props ?? {};
+
+    return updateAdminSponsorTask(sponsorId, taskId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAdminSponsorTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAdminSponsorTask>>
+>;
+export type UpdateAdminSponsorTaskMutationBody = BodyType<UpdateAdminSponsorTaskBody>;
+export type UpdateAdminSponsorTaskMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update a sponsor deliverable tracker status
+ */
+export const useUpdateAdminSponsorTask = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsorTask>>,
+    TError,
+    { sponsorId: number; taskId: number; data: BodyType<UpdateAdminSponsorTaskBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateAdminSponsorTask>>,
+  TError,
+  { sponsorId: number; taskId: number; data: BodyType<UpdateAdminSponsorTaskBody> },
+  TContext
+> => {
+  return useMutation(getUpdateAdminSponsorTaskMutationOptions(options));
+};
+
+/**
+ * @summary Add an explicit session entitlement to a sponsor workspace
+ */
+export const getAddAdminSponsorSessionEntitlementUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/sessions`;
+};
+
+export const addAdminSponsorSessionEntitlement = async (
+  sponsorId: number,
+  sponsorSessionEntitlementInput: SponsorSessionEntitlementInput,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(getAddAdminSponsorSessionEntitlementUrl(sponsorId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorSessionEntitlementInput),
+  });
+};
+
+export const getAddAdminSponsorSessionEntitlementMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorSessionEntitlementInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorSessionEntitlementInput> },
+  TContext
+> => {
+  const mutationKey = ["addAdminSponsorSessionEntitlement"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>,
+    { sponsorId: number; data: BodyType<SponsorSessionEntitlementInput> }
+  > = (props) => {
+    const { sponsorId, data } = props ?? {};
+
+    return addAdminSponsorSessionEntitlement(sponsorId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddAdminSponsorSessionEntitlementMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>
+>;
+export type AddAdminSponsorSessionEntitlementMutationBody =
+  BodyType<SponsorSessionEntitlementInput>;
+export type AddAdminSponsorSessionEntitlementMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Add an explicit session entitlement to a sponsor workspace
+ */
+export const useAddAdminSponsorSessionEntitlement = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorSessionEntitlementInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addAdminSponsorSessionEntitlement>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorSessionEntitlementInput> },
+  TContext
+> => {
+  return useMutation(getAddAdminSponsorSessionEntitlementMutationOptions(options));
+};
+
+/**
+ * @summary Update a sponsor session entitlement and its required deliverables
+ */
+export const getUpdateAdminSponsorSessionEntitlementUrl = (
+  sponsorId: number,
+  sessionId: number,
+) => {
+  return `/api/admin/sponsors/${sponsorId}/sessions/${sessionId}/entitlement`;
+};
+
+export const updateAdminSponsorSessionEntitlement = async (
+  sponsorId: number,
+  sessionId: number,
+  sponsorSessionEntitlementInput: SponsorSessionEntitlementInput,
+  options?: RequestInit,
+): Promise<SponsorWorkspaceAdmin> => {
+  return customFetch<SponsorWorkspaceAdmin>(
+    getUpdateAdminSponsorSessionEntitlementUrl(sponsorId, sessionId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(sponsorSessionEntitlementInput),
+    },
+  );
+};
+
+export const getUpdateAdminSponsorSessionEntitlementMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>,
+    TError,
+    { sponsorId: number; sessionId: number; data: BodyType<SponsorSessionEntitlementInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>,
+  TError,
+  { sponsorId: number; sessionId: number; data: BodyType<SponsorSessionEntitlementInput> },
+  TContext
+> => {
+  const mutationKey = ["updateAdminSponsorSessionEntitlement"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>,
+    { sponsorId: number; sessionId: number; data: BodyType<SponsorSessionEntitlementInput> }
+  > = (props) => {
+    const { sponsorId, sessionId, data } = props ?? {};
+
+    return updateAdminSponsorSessionEntitlement(sponsorId, sessionId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAdminSponsorSessionEntitlementMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>
+>;
+export type UpdateAdminSponsorSessionEntitlementMutationBody =
+  BodyType<SponsorSessionEntitlementInput>;
+export type UpdateAdminSponsorSessionEntitlementMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update a sponsor session entitlement and its required deliverables
+ */
+export const useUpdateAdminSponsorSessionEntitlement = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>,
+    TError,
+    { sponsorId: number; sessionId: number; data: BodyType<SponsorSessionEntitlementInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateAdminSponsorSessionEntitlement>>,
+  TError,
+  { sponsorId: number; sessionId: number; data: BodyType<SponsorSessionEntitlementInput> },
+  TContext
+> => {
+  return useMutation(getUpdateAdminSponsorSessionEntitlementMutationOptions(options));
+};
+
+/**
+ * @summary Approve a submission or request changes with feedback
+ */
+export const getReviewSponsorSessionUrl = (sponsorId: number, sessionId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/sessions/${sessionId}/review`;
+};
+
+export const reviewSponsorSession = async (
+  sponsorId: number,
+  sessionId: number,
+  reviewSponsorSessionBody: ReviewSponsorSessionBody,
+  options?: RequestInit,
+): Promise<SponsorSession> => {
+  return customFetch<SponsorSession>(getReviewSponsorSessionUrl(sponsorId, sessionId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(reviewSponsorSessionBody),
+  });
+};
+
+export const getReviewSponsorSessionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reviewSponsorSession>>,
+    TError,
+    { sponsorId: number; sessionId: number; data: BodyType<ReviewSponsorSessionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reviewSponsorSession>>,
+  TError,
+  { sponsorId: number; sessionId: number; data: BodyType<ReviewSponsorSessionBody> },
+  TContext
+> => {
+  const mutationKey = ["reviewSponsorSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reviewSponsorSession>>,
+    { sponsorId: number; sessionId: number; data: BodyType<ReviewSponsorSessionBody> }
+  > = (props) => {
+    const { sponsorId, sessionId, data } = props ?? {};
+
+    return reviewSponsorSession(sponsorId, sessionId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReviewSponsorSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reviewSponsorSession>>
+>;
+export type ReviewSponsorSessionMutationBody = BodyType<ReviewSponsorSessionBody>;
+export type ReviewSponsorSessionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Approve a submission or request changes with feedback
+ */
+export const useReviewSponsorSession = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reviewSponsorSession>>,
+    TError,
+    { sponsorId: number; sessionId: number; data: BodyType<ReviewSponsorSessionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof reviewSponsorSession>>,
+  TError,
+  { sponsorId: number; sessionId: number; data: BodyType<ReviewSponsorSessionBody> },
+  TContext
+> => {
+  return useMutation(getReviewSponsorSessionMutationOptions(options));
+};
+
+/**
+ * @summary Export approved sponsor sessions and mark their current revisions exported
+ */
+export const getExportSponsorSessionsUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/sessions/export.csv`;
+};
+
+export const exportSponsorSessions = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getExportSponsorSessionsUrl(sponsorId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportSponsorSessionsQueryKey = (sponsorId: number) => {
+  return [`/api/admin/sponsors/${sponsorId}/sessions/export.csv`] as const;
+};
+
+export const getExportSponsorSessionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportSponsorSessions>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportSponsorSessions>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportSponsorSessionsQueryKey(sponsorId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportSponsorSessions>>> = ({ signal }) =>
+    exportSponsorSessions(sponsorId, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!sponsorId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportSponsorSessions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportSponsorSessionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportSponsorSessions>>
+>;
+export type ExportSponsorSessionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Export approved sponsor sessions and mark their current revisions exported
+ */
+
+export function useExportSponsorSessions<
+  TData = Awaited<ReturnType<typeof exportSponsorSessions>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportSponsorSessions>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportSponsorSessionsQueryOptions(sponsorId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List all active and archived versions for a sponsor
+ */
+export const getListSponsorAssetsUrl = (sponsorId: number, params?: ListSponsorAssetsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/sponsors/${sponsorId}/assets?${stringifiedParams}`
+    : `/api/admin/sponsors/${sponsorId}/assets`;
+};
+
+export const listSponsorAssets = async (
+  sponsorId: number,
+  params?: ListSponsorAssetsParams,
+  options?: RequestInit,
+): Promise<ListSponsorAssets200> => {
+  return customFetch<ListSponsorAssets200>(getListSponsorAssetsUrl(sponsorId, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSponsorAssetsQueryKey = (
+  sponsorId: number,
+  params?: ListSponsorAssetsParams,
+) => {
+  return [`/api/admin/sponsors/${sponsorId}/assets`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSponsorAssetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSponsorAssets>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  params?: ListSponsorAssetsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorAssets>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSponsorAssetsQueryKey(sponsorId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSponsorAssets>>> = ({ signal }) =>
+    listSponsorAssets(sponsorId, params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!sponsorId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSponsorAssets>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSponsorAssetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSponsorAssets>>
+>;
+export type ListSponsorAssetsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all active and archived versions for a sponsor
+ */
+
+export function useListSponsorAssets<
+  TData = Awaited<ReturnType<typeof listSponsorAssets>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  params?: ListSponsorAssetsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorAssets>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSponsorAssetsQueryOptions(sponsorId, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Upload a validated sponsor file to App Storage
+ */
+export const getAdminUploadSponsorAssetUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/assets`;
+};
+
+export const adminUploadSponsorAsset = async (
+  sponsorId: number,
+  sponsorAssetUpload: SponsorAssetUpload,
+  options?: RequestInit,
+): Promise<SponsorAsset> => {
+  const formData = new FormData();
+  formData.append(`file`, sponsorAssetUpload.file);
+  formData.append(`category`, sponsorAssetUpload.category);
+  if (sponsorAssetUpload.sessionId !== undefined && sponsorAssetUpload.sessionId !== null) {
+    formData.append(`sessionId`, sponsorAssetUpload.sessionId.toString());
+  }
+  if (sponsorAssetUpload.presenterId !== undefined && sponsorAssetUpload.presenterId !== null) {
+    formData.append(`presenterId`, sponsorAssetUpload.presenterId.toString());
+  }
+
+  return customFetch<SponsorAsset>(getAdminUploadSponsorAssetUrl(sponsorId), {
+    ...options,
+    method: "POST",
+    body: formData,
+  });
+};
+
+export const getAdminUploadSponsorAssetMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUploadSponsorAsset>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorAssetUpload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminUploadSponsorAsset>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorAssetUpload> },
+  TContext
+> => {
+  const mutationKey = ["adminUploadSponsorAsset"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminUploadSponsorAsset>>,
+    { sponsorId: number; data: BodyType<SponsorAssetUpload> }
+  > = (props) => {
+    const { sponsorId, data } = props ?? {};
+
+    return adminUploadSponsorAsset(sponsorId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminUploadSponsorAssetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminUploadSponsorAsset>>
+>;
+export type AdminUploadSponsorAssetMutationBody = BodyType<SponsorAssetUpload>;
+export type AdminUploadSponsorAssetMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Upload a validated sponsor file to App Storage
+ */
+export const useAdminUploadSponsorAsset = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminUploadSponsorAsset>>,
+    TError,
+    { sponsorId: number; data: BodyType<SponsorAssetUpload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof adminUploadSponsorAsset>>,
+  TError,
+  { sponsorId: number; data: BodyType<SponsorAssetUpload> },
+  TContext
+> => {
+  return useMutation(getAdminUploadSponsorAssetMutationOptions(options));
+};
+
+/**
+ * @summary Archive or restore an asset version
+ */
+export const getUpdateSponsorAssetStatusUrl = (sponsorId: number, assetId: string) => {
+  return `/api/admin/sponsors/${sponsorId}/assets/${assetId}`;
+};
+
+export const updateSponsorAssetStatus = async (
+  sponsorId: number,
+  assetId: string,
+  updateSponsorAssetStatusBody: UpdateSponsorAssetStatusBody,
+  options?: RequestInit,
+): Promise<SponsorAsset> => {
+  return customFetch<SponsorAsset>(getUpdateSponsorAssetStatusUrl(sponsorId, assetId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateSponsorAssetStatusBody),
+  });
+};
+
+export const getUpdateSponsorAssetStatusMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorAssetStatus>>,
+    TError,
+    { sponsorId: number; assetId: string; data: BodyType<UpdateSponsorAssetStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSponsorAssetStatus>>,
+  TError,
+  { sponsorId: number; assetId: string; data: BodyType<UpdateSponsorAssetStatusBody> },
+  TContext
+> => {
+  const mutationKey = ["updateSponsorAssetStatus"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSponsorAssetStatus>>,
+    { sponsorId: number; assetId: string; data: BodyType<UpdateSponsorAssetStatusBody> }
+  > = (props) => {
+    const { sponsorId, assetId, data } = props ?? {};
+
+    return updateSponsorAssetStatus(sponsorId, assetId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSponsorAssetStatusMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSponsorAssetStatus>>
+>;
+export type UpdateSponsorAssetStatusMutationBody = BodyType<UpdateSponsorAssetStatusBody>;
+export type UpdateSponsorAssetStatusMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Archive or restore an asset version
+ */
+export const useUpdateSponsorAssetStatus = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorAssetStatus>>,
+    TError,
+    { sponsorId: number; assetId: string; data: BodyType<UpdateSponsorAssetStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSponsorAssetStatus>>,
+  TError,
+  { sponsorId: number; assetId: string; data: BodyType<UpdateSponsorAssetStatusBody> },
+  TContext
+> => {
+  return useMutation(getUpdateSponsorAssetStatusMutationOptions(options));
+};
+
+/**
+ * @summary Upload a new version and archive the previous version
+ */
+export const getReplaceSponsorAssetUrl = (sponsorId: number, assetId: string) => {
+  return `/api/admin/sponsors/${sponsorId}/assets/${assetId}/replace`;
+};
+
+export const replaceSponsorAsset = async (
+  sponsorId: number,
+  assetId: string,
+  replaceSponsorAssetBody: ReplaceSponsorAssetBody,
+  options?: RequestInit,
+): Promise<SponsorAsset> => {
+  const formData = new FormData();
+  formData.append(`file`, replaceSponsorAssetBody.file);
+
+  return customFetch<SponsorAsset>(getReplaceSponsorAssetUrl(sponsorId, assetId), {
+    ...options,
+    method: "POST",
+    body: formData,
+  });
+};
+
+export const getReplaceSponsorAssetMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof replaceSponsorAsset>>,
+    TError,
+    { sponsorId: number; assetId: string; data: BodyType<ReplaceSponsorAssetBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof replaceSponsorAsset>>,
+  TError,
+  { sponsorId: number; assetId: string; data: BodyType<ReplaceSponsorAssetBody> },
+  TContext
+> => {
+  const mutationKey = ["replaceSponsorAsset"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof replaceSponsorAsset>>,
+    { sponsorId: number; assetId: string; data: BodyType<ReplaceSponsorAssetBody> }
+  > = (props) => {
+    const { sponsorId, assetId, data } = props ?? {};
+
+    return replaceSponsorAsset(sponsorId, assetId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReplaceSponsorAssetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof replaceSponsorAsset>>
+>;
+export type ReplaceSponsorAssetMutationBody = BodyType<ReplaceSponsorAssetBody>;
+export type ReplaceSponsorAssetMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Upload a new version and archive the previous version
+ */
+export const useReplaceSponsorAsset = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof replaceSponsorAsset>>,
+    TError,
+    { sponsorId: number; assetId: string; data: BodyType<ReplaceSponsorAssetBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof replaceSponsorAsset>>,
+  TError,
+  { sponsorId: number; assetId: string; data: BodyType<ReplaceSponsorAssetBody> },
+  TContext
+> => {
+  return useMutation(getReplaceSponsorAssetMutationOptions(options));
+};
+
+/**
+ * @summary Authenticated individual file download or safe raster preview
+ */
+export const getAdminDownloadSponsorAssetUrl = (
+  sponsorId: number,
+  assetId: string,
+  params?: AdminDownloadSponsorAssetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/sponsors/${sponsorId}/assets/${assetId}/download?${stringifiedParams}`
+    : `/api/admin/sponsors/${sponsorId}/assets/${assetId}/download`;
+};
+
+export const adminDownloadSponsorAsset = async (
+  sponsorId: number,
+  assetId: string,
+  params?: AdminDownloadSponsorAssetParams,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getAdminDownloadSponsorAssetUrl(sponsorId, assetId, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getAdminDownloadSponsorAssetQueryKey = (
+  sponsorId: number,
+  assetId: string,
+  params?: AdminDownloadSponsorAssetParams,
+) => {
+  return [
+    `/api/admin/sponsors/${sponsorId}/assets/${assetId}/download`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminDownloadSponsorAssetQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminDownloadSponsorAsset>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  assetId: string,
+  params?: AdminDownloadSponsorAssetParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof adminDownloadSponsorAsset>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminDownloadSponsorAssetQueryKey(sponsorId, assetId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDownloadSponsorAsset>>> = ({
+    signal,
+  }) => adminDownloadSponsorAsset(sponsorId, assetId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(sponsorId && assetId),
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof adminDownloadSponsorAsset>>, TError, TData> & {
+    queryKey: QueryKey;
+  };
+};
+
+export type AdminDownloadSponsorAssetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminDownloadSponsorAsset>>
+>;
+export type AdminDownloadSponsorAssetQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Authenticated individual file download or safe raster preview
+ */
+
+export function useAdminDownloadSponsorAsset<
+  TData = Awaited<ReturnType<typeof adminDownloadSponsorAsset>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  assetId: string,
+  params?: AdminDownloadSponsorAssetParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof adminDownloadSponsorAsset>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getAdminDownloadSponsorAssetQueryOptions(
+    sponsorId,
+    assetId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Stream selected assets as a ZIP with manifest.csv
+ */
+export const getDownloadSponsorAssetSelectionUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/assets/download.zip`;
+};
+
+export const downloadSponsorAssetSelection = async (
+  sponsorId: number,
+  downloadSponsorAssetSelectionBody: DownloadSponsorAssetSelectionBody,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getDownloadSponsorAssetSelectionUrl(sponsorId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(downloadSponsorAssetSelectionBody),
+  });
+};
+
+export const getDownloadSponsorAssetSelectionMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof downloadSponsorAssetSelection>>,
+    TError,
+    { sponsorId: number; data: BodyType<DownloadSponsorAssetSelectionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof downloadSponsorAssetSelection>>,
+  TError,
+  { sponsorId: number; data: BodyType<DownloadSponsorAssetSelectionBody> },
+  TContext
+> => {
+  const mutationKey = ["downloadSponsorAssetSelection"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof downloadSponsorAssetSelection>>,
+    { sponsorId: number; data: BodyType<DownloadSponsorAssetSelectionBody> }
+  > = (props) => {
+    const { sponsorId, data } = props ?? {};
+
+    return downloadSponsorAssetSelection(sponsorId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DownloadSponsorAssetSelectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof downloadSponsorAssetSelection>>
+>;
+export type DownloadSponsorAssetSelectionMutationBody = BodyType<DownloadSponsorAssetSelectionBody>;
+export type DownloadSponsorAssetSelectionMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Stream selected assets as a ZIP with manifest.csv
+ */
+export const useDownloadSponsorAssetSelection = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof downloadSponsorAssetSelection>>,
+    TError,
+    { sponsorId: number; data: BodyType<DownloadSponsorAssetSelectionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof downloadSponsorAssetSelection>>,
+  TError,
+  { sponsorId: number; data: BodyType<DownloadSponsorAssetSelectionBody> },
+  TContext
+> => {
+  return useMutation(getDownloadSponsorAssetSelectionMutationOptions(options));
+};
+
+/**
+ * @summary Stream the complete active sponsor folder with manifest.csv
+ */
+export const getDownloadCompleteSponsorFolderUrl = (sponsorId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/assets/complete.zip`;
+};
+
+export const downloadCompleteSponsorFolder = async (
+  sponsorId: number,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getDownloadCompleteSponsorFolderUrl(sponsorId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDownloadCompleteSponsorFolderQueryKey = (sponsorId: number) => {
+  return [`/api/admin/sponsors/${sponsorId}/assets/complete.zip`] as const;
+};
+
+export const getDownloadCompleteSponsorFolderQueryOptions = <
+  TData = Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDownloadCompleteSponsorFolderQueryKey(sponsorId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>> = ({
+    signal,
+  }) => downloadCompleteSponsorFolder(sponsorId, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!sponsorId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type DownloadCompleteSponsorFolderQueryResult = NonNullable<
+  Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>
+>;
+export type DownloadCompleteSponsorFolderQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Stream the complete active sponsor folder with manifest.csv
+ */
+
+export function useDownloadCompleteSponsorFolder<
+  TData = Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>,
+  TError = ErrorType<unknown>,
+>(
+  sponsorId: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof downloadCompleteSponsorFolder>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getDownloadCompleteSponsorFolderQueryOptions(sponsorId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Search and filter the all-sponsor asset library
+ */
+export const getListAdminSponsorAssetLibraryUrl = (params?: ListAdminSponsorAssetLibraryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/sponsor-assets?${stringifiedParams}`
+    : `/api/admin/sponsor-assets`;
+};
+
+export const listAdminSponsorAssetLibrary = async (
+  params?: ListAdminSponsorAssetLibraryParams,
+  options?: RequestInit,
+): Promise<ListAdminSponsorAssetLibrary200> => {
+  return customFetch<ListAdminSponsorAssetLibrary200>(getListAdminSponsorAssetLibraryUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAdminSponsorAssetLibraryQueryKey = (
+  params?: ListAdminSponsorAssetLibraryParams,
+) => {
+  return [`/api/admin/sponsor-assets`, ...(params ? [params] : [])] as const;
+};
+
+export const getListAdminSponsorAssetLibraryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminSponsorAssetLibraryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAdminSponsorAssetLibraryQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>> = ({
+    signal,
+  }) => listAdminSponsorAssetLibrary(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAdminSponsorAssetLibraryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>
+>;
+export type ListAdminSponsorAssetLibraryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Search and filter the all-sponsor asset library
+ */
+
+export function useListAdminSponsorAssetLibrary<
+  TData = Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminSponsorAssetLibraryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAdminSponsorAssetLibrary>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAdminSponsorAssetLibraryQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Build safe-size ZIP batches for a complete offline backup
+ */
+export const getPlanAllSponsorBackupUrl = () => {
+  return `/api/admin/sponsor-assets/backup-plan`;
+};
+
+export const planAllSponsorBackup = async (
+  planAllSponsorBackupBody: PlanAllSponsorBackupBody,
+  options?: RequestInit,
+): Promise<PlanAllSponsorBackup200> => {
+  return customFetch<PlanAllSponsorBackup200>(getPlanAllSponsorBackupUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(planAllSponsorBackupBody),
+  });
+};
+
+export const getPlanAllSponsorBackupMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof planAllSponsorBackup>>,
+    TError,
+    { data: BodyType<PlanAllSponsorBackupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof planAllSponsorBackup>>,
+  TError,
+  { data: BodyType<PlanAllSponsorBackupBody> },
+  TContext
+> => {
+  const mutationKey = ["planAllSponsorBackup"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof planAllSponsorBackup>>,
+    { data: BodyType<PlanAllSponsorBackupBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return planAllSponsorBackup(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PlanAllSponsorBackupMutationResult = NonNullable<
+  Awaited<ReturnType<typeof planAllSponsorBackup>>
+>;
+export type PlanAllSponsorBackupMutationBody = BodyType<PlanAllSponsorBackupBody>;
+export type PlanAllSponsorBackupMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Build safe-size ZIP batches for a complete offline backup
+ */
+export const usePlanAllSponsorBackup = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof planAllSponsorBackup>>,
+    TError,
+    { data: BodyType<PlanAllSponsorBackupBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof planAllSponsorBackup>>,
+  TError,
+  { data: BodyType<PlanAllSponsorBackupBody> },
+  TContext
+> => {
+  return useMutation(getPlanAllSponsorBackupMutationOptions(options));
+};
+
+/**
+ * @summary Stream one planned all-sponsor backup batch without temporary files
+ */
+export const getDownloadAllSponsorBackupBatchUrl = () => {
+  return `/api/admin/sponsor-assets/backup.zip`;
+};
+
+export const downloadAllSponsorBackupBatch = async (
+  downloadAllSponsorBackupBatchBody: DownloadAllSponsorBackupBatchBody,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getDownloadAllSponsorBackupBatchUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(downloadAllSponsorBackupBatchBody),
+  });
+};
+
+export const getDownloadAllSponsorBackupBatchMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>,
+    TError,
+    { data: BodyType<DownloadAllSponsorBackupBatchBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>,
+  TError,
+  { data: BodyType<DownloadAllSponsorBackupBatchBody> },
+  TContext
+> => {
+  const mutationKey = ["downloadAllSponsorBackupBatch"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>,
+    { data: BodyType<DownloadAllSponsorBackupBatchBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return downloadAllSponsorBackupBatch(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DownloadAllSponsorBackupBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>
+>;
+export type DownloadAllSponsorBackupBatchMutationBody = BodyType<DownloadAllSponsorBackupBatchBody>;
+export type DownloadAllSponsorBackupBatchMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Stream one planned all-sponsor backup batch without temporary files
+ */
+export const useDownloadAllSponsorBackupBatch = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>,
+    TError,
+    { data: BodyType<DownloadAllSponsorBackupBatchBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof downloadAllSponsorBackupBatch>>,
+  TError,
+  { data: BodyType<DownloadAllSponsorBackupBatchBody> },
+  TContext
+> => {
+  return useMutation(getDownloadAllSponsorBackupBatchMutationOptions(options));
+};
+
+/**
+ * @summary Exchange a private signed link for an HttpOnly SameSite session cookie
+ */
+export const getExchangeSponsorAccessTokenUrl = (token: string) => {
+  return `/api/sponsor/access/${token}`;
+};
+
+export const exchangeSponsorAccessToken = async (
+  token: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getExchangeSponsorAccessTokenUrl(token), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getExchangeSponsorAccessTokenMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof exchangeSponsorAccessToken>>,
+    TError,
+    { token: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof exchangeSponsorAccessToken>>,
+  TError,
+  { token: string },
+  TContext
+> => {
+  const mutationKey = ["exchangeSponsorAccessToken"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof exchangeSponsorAccessToken>>,
+    { token: string }
+  > = (props) => {
+    const { token } = props ?? {};
+
+    return exchangeSponsorAccessToken(token, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ExchangeSponsorAccessTokenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof exchangeSponsorAccessToken>>
+>;
+
+export type ExchangeSponsorAccessTokenMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Exchange a private signed link for an HttpOnly SameSite session cookie
+ */
+export const useExchangeSponsorAccessToken = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof exchangeSponsorAccessToken>>,
+    TError,
+    { token: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof exchangeSponsorAccessToken>>,
+  TError,
+  { token: string },
+  TContext
+> => {
+  return useMutation(getExchangeSponsorAccessTokenMutationOptions(options));
+};
+
+/**
+ * @summary Clear the sponsor workspace session cookie
+ */
+export const getLogoutSponsorUrl = () => {
+  return `/api/sponsor/logout`;
+};
+
+export const logoutSponsor = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getLogoutSponsorUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getLogoutSponsorMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof logoutSponsor>>, TError, void, TContext>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof logoutSponsor>>, TError, void, TContext> => {
+  const mutationKey = ["logoutSponsor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof logoutSponsor>>, void> = () => {
+    return logoutSponsor(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogoutSponsorMutationResult = NonNullable<Awaited<ReturnType<typeof logoutSponsor>>>;
+
+export type LogoutSponsorMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clear the sponsor workspace session cookie
+ */
+export const useLogoutSponsor = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof logoutSponsor>>, TError, void, TContext>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<Awaited<ReturnType<typeof logoutSponsor>>, TError, void, TContext> => {
+  return useMutation(getLogoutSponsorMutationOptions(options));
+};
+
+/**
+ * @summary Get the private privacy-redacted sponsor workspace
+ */
+export const getGetSponsorWorkspaceUrl = () => {
+  return `/api/sponsor/workspace`;
+};
+
+export const getSponsorWorkspace = async (
+  options?: RequestInit,
+): Promise<SponsorWorkspacePublic> => {
+  return customFetch<SponsorWorkspacePublic>(getGetSponsorWorkspaceUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSponsorWorkspaceQueryKey = () => {
+  return [`/api/sponsor/workspace`] as const;
+};
+
+export const getGetSponsorWorkspaceQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSponsorWorkspace>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorWorkspace>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSponsorWorkspaceQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSponsorWorkspace>>> = ({ signal }) =>
+    getSponsorWorkspace({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSponsorWorkspace>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSponsorWorkspaceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSponsorWorkspace>>
+>;
+export type GetSponsorWorkspaceQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the private privacy-redacted sponsor workspace
+ */
+
+export function useGetSponsorWorkspace<
+  TData = Awaited<ReturnType<typeof getSponsorWorkspace>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorWorkspace>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSponsorWorkspaceQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Cookie and CSRF authenticated. Existing contacts and primary-contact status are preserved. IDs must belong to this sponsor.
+ * @summary Save an onsite contact and complete the sponsor contact task
+ */
+export const getSaveSponsorOnsiteContactUrl = () => {
+  return `/api/sponsor/onsite-contact`;
+};
+
+export const saveSponsorOnsiteContact = async (
+  sponsorOnsiteContactInput: SponsorOnsiteContactInput,
+  options?: RequestInit,
+): Promise<SponsorContact> => {
+  return customFetch<SponsorContact>(getSaveSponsorOnsiteContactUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorOnsiteContactInput),
+  });
+};
+
+export const getSaveSponsorOnsiteContactMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSponsorOnsiteContact>>,
+    TError,
+    { data: BodyType<SponsorOnsiteContactInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveSponsorOnsiteContact>>,
+  TError,
+  { data: BodyType<SponsorOnsiteContactInput> },
+  TContext
+> => {
+  const mutationKey = ["saveSponsorOnsiteContact"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveSponsorOnsiteContact>>,
+    { data: BodyType<SponsorOnsiteContactInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return saveSponsorOnsiteContact(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveSponsorOnsiteContactMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveSponsorOnsiteContact>>
+>;
+export type SaveSponsorOnsiteContactMutationBody = BodyType<SponsorOnsiteContactInput>;
+export type SaveSponsorOnsiteContactMutationError = ErrorType<void>;
+
+/**
+ * @summary Save an onsite contact and complete the sponsor contact task
+ */
+export const useSaveSponsorOnsiteContact = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSponsorOnsiteContact>>,
+    TError,
+    { data: BodyType<SponsorOnsiteContactInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof saveSponsorOnsiteContact>>,
+  TError,
+  { data: BodyType<SponsorOnsiteContactInput> },
+  TContext
+> => {
+  return useMutation(getSaveSponsorOnsiteContactMutationOptions(options));
+};
+
+/**
+ * Cookie and CSRF authenticated. Team completion does not require using every allocated place. Community Social confirmation requires an answer for every active staff member; an empty roster may explicitly confirm that nobody is attending. Repeated confirmation is idempotent.
+ * @summary Explicitly confirm the current team list or its Community Social answers
+ */
+export const getCompleteSponsorPreparationTaskUrl = (taskKey: "staff" | "community_social") => {
+  return `/api/sponsor/tasks/${taskKey}/complete`;
+};
+
+export const completeSponsorPreparationTask = async (
+  taskKey: "staff" | "community_social",
+  options?: RequestInit,
+): Promise<SponsorTask> => {
+  return customFetch<SponsorTask>(getCompleteSponsorPreparationTaskUrl(taskKey), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCompleteSponsorPreparationTaskMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof completeSponsorPreparationTask>>,
+    TError,
+    { taskKey: "staff" | "community_social" },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof completeSponsorPreparationTask>>,
+  TError,
+  { taskKey: "staff" | "community_social" },
+  TContext
+> => {
+  const mutationKey = ["completeSponsorPreparationTask"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof completeSponsorPreparationTask>>,
+    { taskKey: "staff" | "community_social" }
+  > = (props) => {
+    const { taskKey } = props ?? {};
+
+    return completeSponsorPreparationTask(taskKey, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CompleteSponsorPreparationTaskMutationResult = NonNullable<
+  Awaited<ReturnType<typeof completeSponsorPreparationTask>>
+>;
+
+export type CompleteSponsorPreparationTaskMutationError = ErrorType<void>;
+
+/**
+ * @summary Explicitly confirm the current team list or its Community Social answers
+ */
+export const useCompleteSponsorPreparationTask = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof completeSponsorPreparationTask>>,
+    TError,
+    { taskKey: "staff" | "community_social" },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof completeSponsorPreparationTask>>,
+  TError,
+  { taskKey: "staff" | "community_social" },
+  TContext
+> => {
+  return useMutation(getCompleteSponsorPreparationTaskMutationOptions(options));
+};
+
+/**
+ * @summary Explicitly confirm one zero-value Sponsor staff registration
+ */
+export const getRegisterSponsorStaffUrl = () => {
+  return `/api/sponsor/staff`;
+};
+
+export const registerSponsorStaff = async (
+  sponsorStaffInput: SponsorStaffInput,
+  options?: RequestInit,
+): Promise<SponsorStaff> => {
+  return customFetch<SponsorStaff>(getRegisterSponsorStaffUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorStaffInput),
+  });
+};
+
+export const getRegisterSponsorStaffMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerSponsorStaff>>,
+    TError,
+    { data: BodyType<SponsorStaffInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof registerSponsorStaff>>,
+  TError,
+  { data: BodyType<SponsorStaffInput> },
+  TContext
+> => {
+  const mutationKey = ["registerSponsorStaff"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof registerSponsorStaff>>,
+    { data: BodyType<SponsorStaffInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return registerSponsorStaff(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RegisterSponsorStaffMutationResult = NonNullable<
+  Awaited<ReturnType<typeof registerSponsorStaff>>
+>;
+export type RegisterSponsorStaffMutationBody = BodyType<SponsorStaffInput>;
+export type RegisterSponsorStaffMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Explicitly confirm one zero-value Sponsor staff registration
+ */
+export const useRegisterSponsorStaff = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerSponsorStaff>>,
+    TError,
+    { data: BodyType<SponsorStaffInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof registerSponsorStaff>>,
+  TError,
+  { data: BodyType<SponsorStaffInput> },
+  TContext
+> => {
+  return useMutation(getRegisterSponsorStaffMutationOptions(options));
+};
+
+/**
+ * @summary Change or replace a sponsor staff attendee
+ */
+export const getUpdateSponsorStaffUrl = (bookingId: number) => {
+  return `/api/sponsor/staff/${bookingId}`;
+};
+
+export const updateSponsorStaff = async (
+  bookingId: number,
+  sponsorStaffInput: SponsorStaffInput,
+  options?: RequestInit,
+): Promise<SponsorStaff> => {
+  return customFetch<SponsorStaff>(getUpdateSponsorStaffUrl(bookingId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorStaffInput),
+  });
+};
+
+export const getUpdateSponsorStaffMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorStaff>>,
+    TError,
+    { bookingId: number; data: BodyType<SponsorStaffInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSponsorStaff>>,
+  TError,
+  { bookingId: number; data: BodyType<SponsorStaffInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSponsorStaff"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSponsorStaff>>,
+    { bookingId: number; data: BodyType<SponsorStaffInput> }
+  > = (props) => {
+    const { bookingId, data } = props ?? {};
+
+    return updateSponsorStaff(bookingId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSponsorStaffMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSponsorStaff>>
+>;
+export type UpdateSponsorStaffMutationBody = BodyType<SponsorStaffInput>;
+export type UpdateSponsorStaffMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Change or replace a sponsor staff attendee
+ */
+export const useUpdateSponsorStaff = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorStaff>>,
+    TError,
+    { bookingId: number; data: BodyType<SponsorStaffInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSponsorStaff>>,
+  TError,
+  { bookingId: number; data: BodyType<SponsorStaffInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSponsorStaffMutationOptions(options));
+};
+
+/**
+ * @summary Cancel sponsor staff attendance and restore the staff allocation
+ */
+export const getCancelSponsorStaffUrl = (bookingId: number) => {
+  return `/api/sponsor/staff/${bookingId}`;
+};
+
+export const cancelSponsorStaff = async (
+  bookingId: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getCancelSponsorStaffUrl(bookingId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getCancelSponsorStaffMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelSponsorStaff>>,
+    TError,
+    { bookingId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cancelSponsorStaff>>,
+  TError,
+  { bookingId: number },
+  TContext
+> => {
+  const mutationKey = ["cancelSponsorStaff"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cancelSponsorStaff>>,
+    { bookingId: number }
+  > = (props) => {
+    const { bookingId } = props ?? {};
+
+    return cancelSponsorStaff(bookingId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CancelSponsorStaffMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cancelSponsorStaff>>
+>;
+
+export type CancelSponsorStaffMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Cancel sponsor staff attendance and restore the staff allocation
+ */
+export const useCancelSponsorStaff = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelSponsorStaff>>,
+    TError,
+    { bookingId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cancelSponsorStaff>>,
+  TError,
+  { bookingId: number },
+  TContext
+> => {
+  return useMutation(getCancelSponsorStaffMutationOptions(options));
+};
+
+/**
+ * @summary Request more VIP or staff places and immediately notify the internal team
+ */
+export const getRequestMoreSponsorPassesUrl = () => {
+  return `/api/sponsor/pass-requests`;
+};
+
+export const requestMoreSponsorPasses = async (
+  requestMoreSponsorPassesBody: RequestMoreSponsorPassesBody,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRequestMoreSponsorPassesUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(requestMoreSponsorPassesBody),
+  });
+};
+
+export const getRequestMoreSponsorPassesMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestMoreSponsorPasses>>,
+    TError,
+    { data: BodyType<RequestMoreSponsorPassesBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestMoreSponsorPasses>>,
+  TError,
+  { data: BodyType<RequestMoreSponsorPassesBody> },
+  TContext
+> => {
+  const mutationKey = ["requestMoreSponsorPasses"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestMoreSponsorPasses>>,
+    { data: BodyType<RequestMoreSponsorPassesBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return requestMoreSponsorPasses(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestMoreSponsorPassesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestMoreSponsorPasses>>
+>;
+export type RequestMoreSponsorPassesMutationBody = BodyType<RequestMoreSponsorPassesBody>;
+export type RequestMoreSponsorPassesMutationError = ErrorType<void>;
+
+/**
+ * @summary Request more VIP or staff places and immediately notify the internal team
+ */
+export const useRequestMoreSponsorPasses = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestMoreSponsorPasses>>,
+    TError,
+    { data: BodyType<RequestMoreSponsorPassesBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof requestMoreSponsorPasses>>,
+  TError,
+  { data: BodyType<RequestMoreSponsorPassesBody> },
+  TContext
+> => {
+  return useMutation(getRequestMoreSponsorPassesMutationOptions(options));
+};
+
+/**
+ * @summary Quietly save a sponsor draft; changed content requires explicit submission
+ */
+export const getUpdateSponsorSessionUrl = (sessionId: number) => {
+  return `/api/sponsor/sessions/${sessionId}`;
+};
+
+export const updateSponsorSession = async (
+  sessionId: number,
+  sponsorSessionInput: SponsorSessionInput,
+  options?: RequestInit,
+): Promise<SponsorSession> => {
+  return customFetch<SponsorSession>(getUpdateSponsorSessionUrl(sessionId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorSessionInput),
+  });
+};
+
+export const getUpdateSponsorSessionMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorSession>>,
+    TError,
+    { sessionId: number; data: BodyType<SponsorSessionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSponsorSession>>,
+  TError,
+  { sessionId: number; data: BodyType<SponsorSessionInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSponsorSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSponsorSession>>,
+    { sessionId: number; data: BodyType<SponsorSessionInput> }
+  > = (props) => {
+    const { sessionId, data } = props ?? {};
+
+    return updateSponsorSession(sessionId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSponsorSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSponsorSession>>
+>;
+export type UpdateSponsorSessionMutationBody = BodyType<SponsorSessionInput>;
+export type UpdateSponsorSessionMutationError = ErrorType<void>;
+
+/**
+ * @summary Quietly save a sponsor draft; changed content requires explicit submission
+ */
+export const useUpdateSponsorSession = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSponsorSession>>,
+    TError,
+    { sessionId: number; data: BodyType<SponsorSessionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSponsorSession>>,
+  TError,
+  { sessionId: number; data: BodyType<SponsorSessionInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSponsorSessionMutationOptions(options));
+};
+
+/**
+ * @summary Atomically save visible content, validate and submit for review
+ */
+export const getSubmitSponsorSessionUrl = (sessionId: number) => {
+  return `/api/sponsor/sessions/${sessionId}/submit`;
+};
+
+export const submitSponsorSession = async (
+  sessionId: number,
+  sponsorSessionInput?: SponsorSessionInput,
+  options?: RequestInit,
+): Promise<SponsorSession> => {
+  return customFetch<SponsorSession>(getSubmitSponsorSessionUrl(sessionId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sponsorSessionInput),
+  });
+};
+
+export const getSubmitSponsorSessionMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitSponsorSession>>,
+    TError,
+    { sessionId: number; data: BodyType<SponsorSessionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof submitSponsorSession>>,
+  TError,
+  { sessionId: number; data: BodyType<SponsorSessionInput> },
+  TContext
+> => {
+  const mutationKey = ["submitSponsorSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof submitSponsorSession>>,
+    { sessionId: number; data: BodyType<SponsorSessionInput> }
+  > = (props) => {
+    const { sessionId, data } = props ?? {};
+
+    return submitSponsorSession(sessionId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubmitSponsorSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof submitSponsorSession>>
+>;
+export type SubmitSponsorSessionMutationBody = BodyType<SponsorSessionInput>;
+export type SubmitSponsorSessionMutationError = ErrorType<void>;
+
+/**
+ * @summary Atomically save visible content, validate and submit for review
+ */
+export const useSubmitSponsorSession = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitSponsorSession>>,
+    TError,
+    { sessionId: number; data: BodyType<SponsorSessionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof submitSponsorSession>>,
+  TError,
+  { sessionId: number; data: BodyType<SponsorSessionInput> },
+  TContext
+> => {
+  return useMutation(getSubmitSponsorSessionMutationOptions(options));
+};
+
+/**
+ * @summary Upload a validated sponsor deliverable to App Storage
+ */
+export const getUploadSponsorAssetUrl = () => {
+  return `/api/sponsor/assets`;
+};
+
+export const uploadSponsorAsset = async (
+  sponsorAssetUpload: SponsorAssetUpload,
+  options?: RequestInit,
+): Promise<SponsorAsset> => {
+  const formData = new FormData();
+  formData.append(`file`, sponsorAssetUpload.file);
+  formData.append(`category`, sponsorAssetUpload.category);
+  if (sponsorAssetUpload.sessionId !== undefined && sponsorAssetUpload.sessionId !== null) {
+    formData.append(`sessionId`, sponsorAssetUpload.sessionId.toString());
+  }
+  if (sponsorAssetUpload.presenterId !== undefined && sponsorAssetUpload.presenterId !== null) {
+    formData.append(`presenterId`, sponsorAssetUpload.presenterId.toString());
+  }
+
+  return customFetch<SponsorAsset>(getUploadSponsorAssetUrl(), {
+    ...options,
+    method: "POST",
+    body: formData,
+  });
+};
+
+export const getUploadSponsorAssetMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadSponsorAsset>>,
+    TError,
+    { data: BodyType<SponsorAssetUpload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadSponsorAsset>>,
+  TError,
+  { data: BodyType<SponsorAssetUpload> },
+  TContext
+> => {
+  const mutationKey = ["uploadSponsorAsset"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadSponsorAsset>>,
+    { data: BodyType<SponsorAssetUpload> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return uploadSponsorAsset(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadSponsorAssetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadSponsorAsset>>
+>;
+export type UploadSponsorAssetMutationBody = BodyType<SponsorAssetUpload>;
+export type UploadSponsorAssetMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Upload a validated sponsor deliverable to App Storage
+ */
+export const useUploadSponsorAsset = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadSponsorAsset>>,
+    TError,
+    { data: BodyType<SponsorAssetUpload> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof uploadSponsorAsset>>,
+  TError,
+  { data: BodyType<SponsorAssetUpload> },
+  TContext
+> => {
+  return useMutation(getUploadSponsorAssetMutationOptions(options));
+};
+
+/**
+ * @summary Upload a new version and archive the previous sponsor file
+ */
+export const getReplaceSponsorWorkspaceAssetUrl = (assetId: string) => {
+  return `/api/sponsor/assets/${assetId}/replace`;
+};
+
+export const replaceSponsorWorkspaceAsset = async (
+  assetId: string,
+  replaceSponsorWorkspaceAssetBody: ReplaceSponsorWorkspaceAssetBody,
+  options?: RequestInit,
+): Promise<SponsorAsset> => {
+  const formData = new FormData();
+  formData.append(`file`, replaceSponsorWorkspaceAssetBody.file);
+
+  return customFetch<SponsorAsset>(getReplaceSponsorWorkspaceAssetUrl(assetId), {
+    ...options,
+    method: "POST",
+    body: formData,
+  });
+};
+
+export const getReplaceSponsorWorkspaceAssetMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>,
+    TError,
+    { assetId: string; data: BodyType<ReplaceSponsorWorkspaceAssetBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>,
+  TError,
+  { assetId: string; data: BodyType<ReplaceSponsorWorkspaceAssetBody> },
+  TContext
+> => {
+  const mutationKey = ["replaceSponsorWorkspaceAsset"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>,
+    { assetId: string; data: BodyType<ReplaceSponsorWorkspaceAssetBody> }
+  > = (props) => {
+    const { assetId, data } = props ?? {};
+
+    return replaceSponsorWorkspaceAsset(assetId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReplaceSponsorWorkspaceAssetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>
+>;
+export type ReplaceSponsorWorkspaceAssetMutationBody = BodyType<ReplaceSponsorWorkspaceAssetBody>;
+export type ReplaceSponsorWorkspaceAssetMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Upload a new version and archive the previous sponsor file
+ */
+export const useReplaceSponsorWorkspaceAsset = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>,
+    TError,
+    { assetId: string; data: BodyType<ReplaceSponsorWorkspaceAssetBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof replaceSponsorWorkspaceAsset>>,
+  TError,
+  { assetId: string; data: BodyType<ReplaceSponsorWorkspaceAssetBody> },
+  TContext
+> => {
+  return useMutation(getReplaceSponsorWorkspaceAssetMutationOptions(options));
+};
+
+/**
+ * @summary Download an authenticated sponsor file
+ */
+export const getDownloadSponsorWorkspaceAssetUrl = (assetId: string) => {
+  return `/api/sponsor/assets/${assetId}/download`;
+};
+
+export const downloadSponsorWorkspaceAsset = async (
+  assetId: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getDownloadSponsorWorkspaceAssetUrl(assetId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDownloadSponsorWorkspaceAssetQueryKey = (assetId: string) => {
+  return [`/api/sponsor/assets/${assetId}/download`] as const;
+};
+
+export const getDownloadSponsorWorkspaceAssetQueryOptions = <
+  TData = Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>,
+  TError = ErrorType<unknown>,
+>(
+  assetId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDownloadSponsorWorkspaceAssetQueryKey(assetId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>> = ({
+    signal,
+  }) => downloadSponsorWorkspaceAsset(assetId, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, enabled: !!assetId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type DownloadSponsorWorkspaceAssetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>
+>;
+export type DownloadSponsorWorkspaceAssetQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Download an authenticated sponsor file
+ */
+
+export function useDownloadSponsorWorkspaceAsset<
+  TData = Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>,
+  TError = ErrorType<unknown>,
+>(
+  assetId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof downloadSponsorWorkspaceAsset>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getDownloadSponsorWorkspaceAssetQueryOptions(assetId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Acknowledge the current version of a required logistics document
+ */
+export const getAcknowledgeSponsorDocumentUrl = (documentId: number) => {
+  return `/api/sponsor/documents/${documentId}/acknowledge`;
+};
+
+export const acknowledgeSponsorDocument = async (
+  documentId: number,
+  acknowledgeSponsorDocumentBody: AcknowledgeSponsorDocumentBody,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getAcknowledgeSponsorDocumentUrl(documentId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(acknowledgeSponsorDocumentBody),
+  });
+};
+
+export const getAcknowledgeSponsorDocumentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acknowledgeSponsorDocument>>,
+    TError,
+    { documentId: number; data: BodyType<AcknowledgeSponsorDocumentBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acknowledgeSponsorDocument>>,
+  TError,
+  { documentId: number; data: BodyType<AcknowledgeSponsorDocumentBody> },
+  TContext
+> => {
+  const mutationKey = ["acknowledgeSponsorDocument"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acknowledgeSponsorDocument>>,
+    { documentId: number; data: BodyType<AcknowledgeSponsorDocumentBody> }
+  > = (props) => {
+    const { documentId, data } = props ?? {};
+
+    return acknowledgeSponsorDocument(documentId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcknowledgeSponsorDocumentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acknowledgeSponsorDocument>>
+>;
+export type AcknowledgeSponsorDocumentMutationBody = BodyType<AcknowledgeSponsorDocumentBody>;
+export type AcknowledgeSponsorDocumentMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Acknowledge the current version of a required logistics document
+ */
+export const useAcknowledgeSponsorDocument = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acknowledgeSponsorDocument>>,
+    TError,
+    { documentId: number; data: BodyType<AcknowledgeSponsorDocumentBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof acknowledgeSponsorDocument>>,
+  TError,
+  { documentId: number; data: BodyType<AcknowledgeSponsorDocumentBody> },
+  TContext
+> => {
+  return useMutation(getAcknowledgeSponsorDocumentMutationOptions(options));
+};
+
+/**
+ * @summary Prepare scanner access from registered stand staff (coordinator only)
+ */
+export const getGetSponsorScannerTeamUrl = () => {
+  return `/api/sponsor/scanner/team`;
+};
+
+export const getSponsorScannerTeam = async (
+  options?: RequestInit,
+): Promise<GetSponsorScannerTeam200> => {
+  return customFetch<GetSponsorScannerTeam200>(getGetSponsorScannerTeamUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSponsorScannerTeamQueryKey = () => {
+  return [`/api/sponsor/scanner/team`] as const;
+};
+
+export const getGetSponsorScannerTeamQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSponsorScannerTeam>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorScannerTeam>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSponsorScannerTeamQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSponsorScannerTeam>>> = ({ signal }) =>
+    getSponsorScannerTeam({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSponsorScannerTeam>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSponsorScannerTeamQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSponsorScannerTeam>>
+>;
+export type GetSponsorScannerTeamQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Prepare scanner access from registered stand staff (coordinator only)
+ */
+
+export function useGetSponsorScannerTeam<
+  TData = Awaited<ReturnType<typeof getSponsorScannerTeam>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorScannerTeam>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSponsorScannerTeamQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Issue or re-share a registered rep's private reusable link and code
+ */
+export const getShareRegisteredScannerUrl = (repId: string) => {
+  return `/api/sponsor/scanner/team/${repId}`;
+};
+
+export const shareRegisteredScanner = async (
+  repId: string,
+  shareRegisteredScannerBody: ShareRegisteredScannerBody,
+  options?: RequestInit,
+): Promise<ScannerRepGrant> => {
+  return customFetch<ScannerRepGrant>(getShareRegisteredScannerUrl(repId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(shareRegisteredScannerBody),
+  });
+};
+
+export const getShareRegisteredScannerMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof shareRegisteredScanner>>,
+    TError,
+    { repId: string; data: BodyType<ShareRegisteredScannerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof shareRegisteredScanner>>,
+  TError,
+  { repId: string; data: BodyType<ShareRegisteredScannerBody> },
+  TContext
+> => {
+  const mutationKey = ["shareRegisteredScanner"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof shareRegisteredScanner>>,
+    { repId: string; data: BodyType<ShareRegisteredScannerBody> }
+  > = (props) => {
+    const { repId, data } = props ?? {};
+
+    return shareRegisteredScanner(repId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ShareRegisteredScannerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof shareRegisteredScanner>>
+>;
+export type ShareRegisteredScannerMutationBody = BodyType<ShareRegisteredScannerBody>;
+export type ShareRegisteredScannerMutationError = ErrorType<void>;
+
+/**
+ * @summary Issue or re-share a registered rep's private reusable link and code
+ */
+export const useShareRegisteredScanner = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof shareRegisteredScanner>>,
+    TError,
+    { repId: string; data: BodyType<ShareRegisteredScannerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof shareRegisteredScanner>>,
+  TError,
+  { repId: string; data: BodyType<ShareRegisteredScannerBody> },
+  TContext
+> => {
+  return useMutation(getShareRegisteredScannerMutationOptions(options));
+};
+
+/**
+ * @summary A company link can list staff names, not leads or credentials
+ */
+export const getGetScannerRosterUrl = () => {
+  return `/api/scanner-team/roster`;
+};
+
+export const getScannerRoster = async (
+  getScannerRosterBody: GetScannerRosterBody,
+  options?: RequestInit,
+): Promise<GetScannerRoster200> => {
+  return customFetch<GetScannerRoster200>(getGetScannerRosterUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(getScannerRosterBody),
+  });
+};
+
+export const getGetScannerRosterMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getScannerRoster>>,
+    TError,
+    { data: BodyType<GetScannerRosterBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof getScannerRoster>>,
+  TError,
+  { data: BodyType<GetScannerRosterBody> },
+  TContext
+> => {
+  const mutationKey = ["getScannerRoster"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof getScannerRoster>>,
+    { data: BodyType<GetScannerRosterBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return getScannerRoster(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GetScannerRosterMutationResult = NonNullable<
+  Awaited<ReturnType<typeof getScannerRoster>>
+>;
+export type GetScannerRosterMutationBody = BodyType<GetScannerRosterBody>;
+export type GetScannerRosterMutationError = ErrorType<void>;
+
+/**
+ * @summary A company link can list staff names, not leads or credentials
+ */
+export const useGetScannerRoster = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getScannerRoster>>,
+    TError,
+    { data: BodyType<GetScannerRosterBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof getScannerRoster>>,
+  TError,
+  { data: BodyType<GetScannerRosterBody> },
+  TContext
+> => {
+  return useMutation(getGetScannerRosterMutationOptions(options));
+};
+
+/**
+ * @summary Activate one named rep using the company key and private rep code
+ */
+export const getAuthoriseScannerRepUrl = () => {
+  return `/api/scanner-team/access`;
+};
+
+export const authoriseScannerRep = async (
+  authoriseScannerRepBody: AuthoriseScannerRepBody,
+  options?: RequestInit,
+): Promise<ScannerRepCredential> => {
+  return customFetch<ScannerRepCredential>(getAuthoriseScannerRepUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(authoriseScannerRepBody),
+  });
+};
+
+export const getAuthoriseScannerRepMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authoriseScannerRep>>,
+    TError,
+    { data: BodyType<AuthoriseScannerRepBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authoriseScannerRep>>,
+  TError,
+  { data: BodyType<AuthoriseScannerRepBody> },
+  TContext
+> => {
+  const mutationKey = ["authoriseScannerRep"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authoriseScannerRep>>,
+    { data: BodyType<AuthoriseScannerRepBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authoriseScannerRep(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthoriseScannerRepMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authoriseScannerRep>>
+>;
+export type AuthoriseScannerRepMutationBody = BodyType<AuthoriseScannerRepBody>;
+export type AuthoriseScannerRepMutationError = ErrorType<void>;
+
+/**
+ * @summary Activate one named rep using the company key and private rep code
+ */
+export const useAuthoriseScannerRep = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authoriseScannerRep>>,
+    TError,
+    { data: BodyType<AuthoriseScannerRepBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof authoriseScannerRep>>,
+  TError,
+  { data: BodyType<AuthoriseScannerRepBody> },
+  TContext
+> => {
+  return useMutation(getAuthoriseScannerRepMutationOptions(options));
+};
+
+/**
+ * @summary Renew the same phone after access rotation; never bypass explicit revocation
+ */
+export const getRecoverSponsorScannerUrl = (deviceId: string) => {
+  return `/api/sponsor/scanner/devices/${deviceId}/recover`;
+};
+
+export const recoverSponsorScanner = async (
+  deviceId: string,
+  recoverSponsorScannerBody: RecoverSponsorScannerBody,
+  options?: RequestInit,
+): Promise<ScannerActivation> => {
+  return customFetch<ScannerActivation>(getRecoverSponsorScannerUrl(deviceId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(recoverSponsorScannerBody),
+  });
+};
+
+export const getRecoverSponsorScannerMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recoverSponsorScanner>>,
+    TError,
+    { deviceId: string; data: BodyType<RecoverSponsorScannerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recoverSponsorScanner>>,
+  TError,
+  { deviceId: string; data: BodyType<RecoverSponsorScannerBody> },
+  TContext
+> => {
+  const mutationKey = ["recoverSponsorScanner"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recoverSponsorScanner>>,
+    { deviceId: string; data: BodyType<RecoverSponsorScannerBody> }
+  > = (props) => {
+    const { deviceId, data } = props ?? {};
+
+    return recoverSponsorScanner(deviceId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecoverSponsorScannerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recoverSponsorScanner>>
+>;
+export type RecoverSponsorScannerMutationBody = BodyType<RecoverSponsorScannerBody>;
+export type RecoverSponsorScannerMutationError = ErrorType<void>;
+
+/**
+ * @summary Renew the same phone after access rotation; never bypass explicit revocation
+ */
+export const useRecoverSponsorScanner = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recoverSponsorScanner>>,
+    TError,
+    { deviceId: string; data: BodyType<RecoverSponsorScannerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recoverSponsorScanner>>,
+  TError,
+  { deviceId: string; data: BodyType<RecoverSponsorScannerBody> },
+  TContext
+> => {
+  return useMutation(getRecoverSponsorScannerMutationOptions(options));
+};
+
+/**
+ * @summary Organiser explicitly restores an existing phone and issues a fresh scanner-only link
+ */
+export const getRestoreSponsorScannerUrl = (deviceId: string) => {
+  return `/api/sponsor/scanner/devices/${deviceId}/restore`;
+};
+
+export const restoreSponsorScanner = async (
+  deviceId: string,
+  options?: RequestInit,
+): Promise<ScannerActivation> => {
+  return customFetch<ScannerActivation>(getRestoreSponsorScannerUrl(deviceId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRestoreSponsorScannerMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreSponsorScanner>>,
+    TError,
+    { deviceId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreSponsorScanner>>,
+  TError,
+  { deviceId: string },
+  TContext
+> => {
+  const mutationKey = ["restoreSponsorScanner"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreSponsorScanner>>,
+    { deviceId: string }
+  > = (props) => {
+    const { deviceId } = props ?? {};
+
+    return restoreSponsorScanner(deviceId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RestoreSponsorScannerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreSponsorScanner>>
+>;
+
+export type RestoreSponsorScannerMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Organiser explicitly restores an existing phone and issues a fresh scanner-only link
+ */
+export const useRestoreSponsorScanner = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreSponsorScanner>>,
+    TError,
+    { deviceId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof restoreSponsorScanner>>,
+  TError,
+  { deviceId: string },
+  TContext
+> => {
+  return useMutation(getRestoreSponsorScannerMutationOptions(options));
+};
+
+/**
+ * @summary Check a newly issued badge online, enforcing current sharing eligibility
+ */
+export const getLookupScannerBadgeUrl = () => {
+  return `/api/scanner/lookup`;
+};
+
+export const lookupScannerBadge = async (
+  lookupScannerBadgeBody: LookupScannerBadgeBody,
+  options?: RequestInit,
+): Promise<ScannerLookupAttendee> => {
+  return customFetch<ScannerLookupAttendee>(getLookupScannerBadgeUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(lookupScannerBadgeBody),
+  });
+};
+
+export const getLookupScannerBadgeMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof lookupScannerBadge>>,
+    TError,
+    { data: BodyType<LookupScannerBadgeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof lookupScannerBadge>>,
+  TError,
+  { data: BodyType<LookupScannerBadgeBody> },
+  TContext
+> => {
+  const mutationKey = ["lookupScannerBadge"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof lookupScannerBadge>>,
+    { data: BodyType<LookupScannerBadgeBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return lookupScannerBadge(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LookupScannerBadgeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof lookupScannerBadge>>
+>;
+export type LookupScannerBadgeMutationBody = BodyType<LookupScannerBadgeBody>;
+export type LookupScannerBadgeMutationError = ErrorType<void>;
+
+/**
+ * @summary Check a newly issued badge online, enforcing current sharing eligibility
+ */
+export const useLookupScannerBadge = <TError = ErrorType<void>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof lookupScannerBadge>>,
+    TError,
+    { data: BodyType<LookupScannerBadgeBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof lookupScannerBadge>>,
+  TError,
+  { data: BodyType<LookupScannerBadgeBody> },
+  TContext
+> => {
+  return useMutation(getLookupScannerBadgeMutationOptions(options));
+};
+
+/**
+ * @summary Read only this scanner's sponsor leads, without workspace access
+ */
+export const getListScannerLeadsUrl = () => {
+  return `/api/scanner/leads`;
+};
+
+export const listScannerLeads = async (options?: RequestInit): Promise<ListScannerLeads200> => {
+  return customFetch<ListScannerLeads200>(getListScannerLeadsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListScannerLeadsQueryKey = () => {
+  return [`/api/scanner/leads`] as const;
+};
+
+export const getListScannerLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listScannerLeads>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listScannerLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListScannerLeadsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listScannerLeads>>> = ({ signal }) =>
+    listScannerLeads({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listScannerLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListScannerLeadsQueryResult = NonNullable<Awaited<ReturnType<typeof listScannerLeads>>>;
+export type ListScannerLeadsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Read only this scanner's sponsor leads, without workspace access
+ */
+
+export function useListScannerLeads<
+  TData = Awaited<ReturnType<typeof listScannerLeads>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listScannerLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListScannerLeadsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Company exports require a coordinator or event organiser
+ */
+export const getExportScannerLeadsUrl = () => {
+  return `/api/scanner/leads/export`;
+};
+
+export const exportScannerLeads = async (options?: RequestInit): Promise<unknown> => {
+  return customFetch<unknown>(getExportScannerLeadsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportScannerLeadsQueryKey = () => {
+  return [`/api/scanner/leads/export`] as const;
+};
+
+export const getExportScannerLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportScannerLeads>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof exportScannerLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportScannerLeadsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportScannerLeads>>> = ({ signal }) =>
+    exportScannerLeads({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportScannerLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportScannerLeadsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportScannerLeads>>
+>;
+export type ExportScannerLeadsQueryError = ErrorType<void>;
+
+/**
+ * @summary Company exports require a coordinator or event organiser
+ */
+
+export function useExportScannerLeads<
+  TData = Awaited<ReturnType<typeof exportScannerLeads>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof exportScannerLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportScannerLeadsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getResolveSponsorPassRequestUrl = (sponsorId: number, requestId: number) => {
+  return `/api/admin/sponsors/${sponsorId}/pass-requests/${requestId}/resolve`;
+};
+
+export const resolveSponsorPassRequest = async (
+  sponsorId: number,
+  requestId: number,
+  resolveSponsorPassRequestBody: ResolveSponsorPassRequestBody,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getResolveSponsorPassRequestUrl(sponsorId, requestId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(resolveSponsorPassRequestBody),
+  });
+};
+
+export const getResolveSponsorPassRequestMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resolveSponsorPassRequest>>,
+    TError,
+    { sponsorId: number; requestId: number; data: BodyType<ResolveSponsorPassRequestBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resolveSponsorPassRequest>>,
+  TError,
+  { sponsorId: number; requestId: number; data: BodyType<ResolveSponsorPassRequestBody> },
+  TContext
+> => {
+  const mutationKey = ["resolveSponsorPassRequest"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resolveSponsorPassRequest>>,
+    { sponsorId: number; requestId: number; data: BodyType<ResolveSponsorPassRequestBody> }
+  > = (props) => {
+    const { sponsorId, requestId, data } = props ?? {};
+
+    return resolveSponsorPassRequest(sponsorId, requestId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResolveSponsorPassRequestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resolveSponsorPassRequest>>
+>;
+export type ResolveSponsorPassRequestMutationBody = BodyType<ResolveSponsorPassRequestBody>;
+export type ResolveSponsorPassRequestMutationError = ErrorType<void>;
+
+export const useResolveSponsorPassRequest = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resolveSponsorPassRequest>>,
+    TError,
+    { sponsorId: number; requestId: number; data: BodyType<ResolveSponsorPassRequestBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resolveSponsorPassRequest>>,
+  TError,
+  { sponsorId: number; requestId: number; data: BodyType<ResolveSponsorPassRequestBody> },
+  TContext
+> => {
+  return useMutation(getResolveSponsorPassRequestMutationOptions(options));
+};
+
+/**
+ * @summary Prioritised sponsor approvals, requests, deadlines and delivery or storage failures
+ */
+export const getGetSponsorAttentionUrl = () => {
+  return `/api/admin/sponsors/attention`;
+};
+
+export const getSponsorAttention = async (
+  options?: RequestInit,
+): Promise<GetSponsorAttention200> => {
+  return customFetch<GetSponsorAttention200>(getGetSponsorAttentionUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSponsorAttentionQueryKey = () => {
+  return [`/api/admin/sponsors/attention`] as const;
+};
+
+export const getGetSponsorAttentionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSponsorAttention>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorAttention>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSponsorAttentionQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSponsorAttention>>> = ({ signal }) =>
+    getSponsorAttention({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSponsorAttention>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSponsorAttentionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSponsorAttention>>
+>;
+export type GetSponsorAttentionQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Prioritised sponsor approvals, requests, deadlines and delivery or storage failures
+ */
+
+export function useGetSponsorAttention<
+  TData = Awaited<ReturnType<typeof getSponsorAttention>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getSponsorAttention>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSponsorAttentionQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List owned scanner phones without disclosing tokens
+ */
+export const getListSponsorScannerDevicesUrl = () => {
+  return `/api/sponsor/scanner/devices`;
+};
+
+export const listSponsorScannerDevices = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getListSponsorScannerDevicesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSponsorScannerDevicesQueryKey = () => {
+  return [`/api/sponsor/scanner/devices`] as const;
+};
+
+export const getListSponsorScannerDevicesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSponsorScannerDevices>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorScannerDevices>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSponsorScannerDevicesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSponsorScannerDevices>>> = ({
+    signal,
+  }) => listSponsorScannerDevices({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSponsorScannerDevices>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSponsorScannerDevicesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSponsorScannerDevices>>
+>;
+export type ListSponsorScannerDevicesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List owned scanner phones without disclosing tokens
+ */
+
+export function useListSponsorScannerDevices<
+  TData = Awaited<ReturnType<typeof listSponsorScannerDevices>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorScannerDevices>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSponsorScannerDevicesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Activate one sponsor phone and attribute it to an operator
+ */
+export const getActivateSponsorScannerDeviceUrl = () => {
+  return `/api/sponsor/scanner/devices`;
+};
+
+export const activateSponsorScannerDevice = async (
+  activateSponsorScannerDeviceBody: ActivateSponsorScannerDeviceBody,
+  options?: RequestInit,
+): Promise<ScannerActivation> => {
+  return customFetch<ScannerActivation>(getActivateSponsorScannerDeviceUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(activateSponsorScannerDeviceBody),
+  });
+};
+
+export const getActivateSponsorScannerDeviceMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof activateSponsorScannerDevice>>,
+    TError,
+    { data: BodyType<ActivateSponsorScannerDeviceBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof activateSponsorScannerDevice>>,
+  TError,
+  { data: BodyType<ActivateSponsorScannerDeviceBody> },
+  TContext
+> => {
+  const mutationKey = ["activateSponsorScannerDevice"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof activateSponsorScannerDevice>>,
+    { data: BodyType<ActivateSponsorScannerDeviceBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return activateSponsorScannerDevice(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ActivateSponsorScannerDeviceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof activateSponsorScannerDevice>>
+>;
+export type ActivateSponsorScannerDeviceMutationBody = BodyType<ActivateSponsorScannerDeviceBody>;
+export type ActivateSponsorScannerDeviceMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Activate one sponsor phone and attribute it to an operator
+ */
+export const useActivateSponsorScannerDevice = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof activateSponsorScannerDevice>>,
+    TError,
+    { data: BodyType<ActivateSponsorScannerDeviceBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof activateSponsorScannerDevice>>,
+  TError,
+  { data: BodyType<ActivateSponsorScannerDeviceBody> },
+  TContext
+> => {
+  return useMutation(getActivateSponsorScannerDeviceMutationOptions(options));
+};
+
+/**
+ * @summary List only the authenticated sponsor's server-synchronised leads
+ */
+export const getListSponsorLeadsUrl = () => {
+  return `/api/sponsor/leads`;
+};
+
+export const listSponsorLeads = async (options?: RequestInit): Promise<ListSponsorLeads200> => {
+  return customFetch<ListSponsorLeads200>(getListSponsorLeadsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSponsorLeadsQueryKey = () => {
+  return [`/api/sponsor/leads`] as const;
+};
+
+export const getListSponsorLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSponsorLeadsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSponsorLeads>>> = ({ signal }) =>
+    listSponsorLeads({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSponsorLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSponsorLeadsQueryResult = NonNullable<Awaited<ReturnType<typeof listSponsorLeads>>>;
+export type ListSponsorLeadsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List only the authenticated sponsor's server-synchronised leads
+ */
+
+export function useListSponsorLeads<
+  TData = Awaited<ReturnType<typeof listSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listSponsorLeads>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSponsorLeadsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Append a note and/or change the current rating
+ */
+export const getAnnotateSponsorLeadUrl = (leadId: string) => {
+  return `/api/sponsor/leads/${leadId}`;
+};
+
+export const annotateSponsorLead = async (
+  leadId: string,
+  leadAnnotationInput: LeadAnnotationInput,
+  options?: RequestInit,
+): Promise<SponsorLead> => {
+  return customFetch<SponsorLead>(getAnnotateSponsorLeadUrl(leadId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(leadAnnotationInput),
+  });
+};
+
+export const getAnnotateSponsorLeadMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof annotateSponsorLead>>,
+    TError,
+    { leadId: string; data: BodyType<LeadAnnotationInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof annotateSponsorLead>>,
+  TError,
+  { leadId: string; data: BodyType<LeadAnnotationInput> },
+  TContext
+> => {
+  const mutationKey = ["annotateSponsorLead"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof annotateSponsorLead>>,
+    { leadId: string; data: BodyType<LeadAnnotationInput> }
+  > = (props) => {
+    const { leadId, data } = props ?? {};
+
+    return annotateSponsorLead(leadId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AnnotateSponsorLeadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof annotateSponsorLead>>
+>;
+export type AnnotateSponsorLeadMutationBody = BodyType<LeadAnnotationInput>;
+export type AnnotateSponsorLeadMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Append a note and/or change the current rating
+ */
+export const useAnnotateSponsorLead = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof annotateSponsorLead>>,
+    TError,
+    { leadId: string; data: BodyType<LeadAnnotationInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof annotateSponsorLead>>,
+  TError,
+  { leadId: string; data: BodyType<LeadAnnotationInput> },
+  TContext
+> => {
+  return useMutation(getAnnotateSponsorLeadMutationOptions(options));
+};
+
+/**
+ * @summary Export only the authenticated sponsor's synchronised leads
+ */
+export const getExportSponsorLeadsUrl = (params?: ExportSponsorLeadsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/sponsor/leads/export?${stringifiedParams}`
+    : `/api/sponsor/leads/export`;
+};
+
+export const exportSponsorLeads = async (
+  params?: ExportSponsorLeadsParams,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getExportSponsorLeadsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportSponsorLeadsQueryKey = (params?: ExportSponsorLeadsParams) => {
+  return [`/api/sponsor/leads/export`, ...(params ? [params] : [])] as const;
+};
+
+export const getExportSponsorLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ExportSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportSponsorLeadsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportSponsorLeads>>> = ({ signal }) =>
+    exportSponsorLeads(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportSponsorLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportSponsorLeadsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportSponsorLeads>>
+>;
+export type ExportSponsorLeadsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Export only the authenticated sponsor's synchronised leads
+ */
+
+export function useExportSponsorLeads<
+  TData = Awaited<ReturnType<typeof exportSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ExportSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportSponsorLeadsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Read device readiness, pack status and the scanner time window
+ */
+export const getGetScannerBootstrapUrl = () => {
+  return `/api/scanner/bootstrap`;
+};
+
+export const getScannerBootstrap = async (options?: RequestInit): Promise<ScannerBootstrap> => {
+  return customFetch<ScannerBootstrap>(getGetScannerBootstrapUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetScannerBootstrapQueryKey = () => {
+  return [`/api/scanner/bootstrap`] as const;
+};
+
+export const getGetScannerBootstrapQueryOptions = <
+  TData = Awaited<ReturnType<typeof getScannerBootstrap>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getScannerBootstrap>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetScannerBootstrapQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getScannerBootstrap>>> = ({ signal }) =>
+    getScannerBootstrap({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getScannerBootstrap>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetScannerBootstrapQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getScannerBootstrap>>
+>;
+export type GetScannerBootstrapQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Read device readiness, pack status and the scanner time window
+ */
+
+export function useGetScannerBootstrap<
+  TData = Awaited<ReturnType<typeof getScannerBootstrap>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getScannerBootstrap>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetScannerBootstrapQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Download the approved attendee fields encrypted for this device
+ */
+export const getDownloadScannerOfflinePackUrl = () => {
+  return `/api/scanner/offline-pack`;
+};
+
+export const downloadScannerOfflinePack = async (
+  options?: RequestInit,
+): Promise<ScannerOfflinePack> => {
+  return customFetch<ScannerOfflinePack>(getDownloadScannerOfflinePackUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDownloadScannerOfflinePackQueryKey = () => {
+  return [`/api/scanner/offline-pack`] as const;
+};
+
+export const getDownloadScannerOfflinePackQueryOptions = <
+  TData = Awaited<ReturnType<typeof downloadScannerOfflinePack>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof downloadScannerOfflinePack>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDownloadScannerOfflinePackQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof downloadScannerOfflinePack>>> = ({
+    signal,
+  }) => downloadScannerOfflinePack({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof downloadScannerOfflinePack>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type DownloadScannerOfflinePackQueryResult = NonNullable<
+  Awaited<ReturnType<typeof downloadScannerOfflinePack>>
+>;
+export type DownloadScannerOfflinePackQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Download the approved attendee fields encrypted for this device
+ */
+
+export function useDownloadScannerOfflinePack<
+  TData = Awaited<ReturnType<typeof downloadScannerOfflinePack>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof downloadScannerOfflinePack>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getDownloadScannerOfflinePackQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Record independently completed device readiness checks
+ */
+export const getUpdateScannerReadinessUrl = () => {
+  return `/api/scanner/readiness`;
+};
+
+export const updateScannerReadiness = async (
+  scannerReadinessInput: ScannerReadinessInput,
+  options?: RequestInit,
+): Promise<UpdateScannerReadiness200> => {
+  return customFetch<UpdateScannerReadiness200>(getUpdateScannerReadinessUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(scannerReadinessInput),
+  });
+};
+
+export const getUpdateScannerReadinessMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateScannerReadiness>>,
+    TError,
+    { data: BodyType<ScannerReadinessInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateScannerReadiness>>,
+  TError,
+  { data: BodyType<ScannerReadinessInput> },
+  TContext
+> => {
+  const mutationKey = ["updateScannerReadiness"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateScannerReadiness>>,
+    { data: BodyType<ScannerReadinessInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateScannerReadiness(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateScannerReadinessMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateScannerReadiness>>
+>;
+export type UpdateScannerReadinessMutationBody = BodyType<ScannerReadinessInput>;
+export type UpdateScannerReadinessMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record independently completed device readiness checks
+ */
+export const useUpdateScannerReadiness = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateScannerReadiness>>,
+    TError,
+    { data: BodyType<ScannerReadinessInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateScannerReadiness>>,
+  TError,
+  { data: BodyType<ScannerReadinessInput> },
+  TContext
+> => {
+  return useMutation(getUpdateScannerReadinessMutationOptions(options));
+};
+
+/**
+ * @summary Idempotently synchronise locally committed scans, ratings and notes
+ */
+export const getSyncScannerBatchUrl = () => {
+  return `/api/scanner/sync`;
+};
+
+export const syncScannerBatch = async (
+  scannerSyncRequest: ScannerSyncRequest,
+  options?: RequestInit,
+): Promise<ScannerSyncResponse> => {
+  return customFetch<ScannerSyncResponse>(getSyncScannerBatchUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(scannerSyncRequest),
+  });
+};
+
+export const getSyncScannerBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncScannerBatch>>,
+    TError,
+    { data: BodyType<ScannerSyncRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof syncScannerBatch>>,
+  TError,
+  { data: BodyType<ScannerSyncRequest> },
+  TContext
+> => {
+  const mutationKey = ["syncScannerBatch"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof syncScannerBatch>>,
+    { data: BodyType<ScannerSyncRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return syncScannerBatch(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SyncScannerBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof syncScannerBatch>>
+>;
+export type SyncScannerBatchMutationBody = BodyType<ScannerSyncRequest>;
+export type SyncScannerBatchMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Idempotently synchronise locally committed scans, ratings and notes
+ */
+export const useSyncScannerBatch = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof syncScannerBatch>>,
+    TError,
+    { data: BodyType<ScannerSyncRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof syncScannerBatch>>,
+  TError,
+  { data: BodyType<ScannerSyncRequest> },
+  TContext
+> => {
+  return useMutation(getSyncScannerBatchMutationOptions(options));
+};
+
+/**
+ * @summary View scanner devices, readiness and aggregate counts
+ */
+export const getGetLeadScannerAdminOverviewUrl = () => {
+  return `/api/admin/lead-scanner/overview`;
+};
+
+export const getLeadScannerAdminOverview = async (
+  options?: RequestInit,
+): Promise<LeadScannerAdminOverview> => {
+  return customFetch<LeadScannerAdminOverview>(getGetLeadScannerAdminOverviewUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLeadScannerAdminOverviewQueryKey = () => {
+  return [`/api/admin/lead-scanner/overview`] as const;
+};
+
+export const getGetLeadScannerAdminOverviewQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLeadScannerAdminOverview>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getLeadScannerAdminOverview>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLeadScannerAdminOverviewQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLeadScannerAdminOverview>>> = ({
+    signal,
+  }) => getLeadScannerAdminOverview({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLeadScannerAdminOverview>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLeadScannerAdminOverviewQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLeadScannerAdminOverview>>
+>;
+export type GetLeadScannerAdminOverviewQueryError = ErrorType<unknown>;
+
+/**
+ * @summary View scanner devices, readiness and aggregate counts
+ */
+
+export function useGetLeadScannerAdminOverview<
+  TData = Awaited<ReturnType<typeof getLeadScannerAdminOverview>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof getLeadScannerAdminOverview>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLeadScannerAdminOverviewQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List all leads or one sponsor's leads
+ */
+export const getListAdminSponsorLeadsUrl = (params?: ListAdminSponsorLeadsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/lead-scanner/leads?${stringifiedParams}`
+    : `/api/admin/lead-scanner/leads`;
+};
+
+export const listAdminSponsorLeads = async (
+  params?: ListAdminSponsorLeadsParams,
+  options?: RequestInit,
+): Promise<ListAdminSponsorLeads200> => {
+  return customFetch<ListAdminSponsorLeads200>(getListAdminSponsorLeadsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAdminSponsorLeadsQueryKey = (params?: ListAdminSponsorLeadsParams) => {
+  return [`/api/admin/lead-scanner/leads`, ...(params ? [params] : [])] as const;
+};
+
+export const getListAdminSponsorLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAdminSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listAdminSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAdminSponsorLeadsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminSponsorLeads>>> = ({ signal }) =>
+    listAdminSponsorLeads(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAdminSponsorLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAdminSponsorLeadsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAdminSponsorLeads>>
+>;
+export type ListAdminSponsorLeadsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all leads or one sponsor's leads
+ */
+
+export function useListAdminSponsorLeads<
+  TData = Awaited<ReturnType<typeof listAdminSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof listAdminSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAdminSponsorLeadsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Export the selected sponsor's confirmed report
+ */
+export const getExportAdminSponsorLeadsUrl = (params: ExportAdminSponsorLeadsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/lead-scanner/leads/export?${stringifiedParams}`
+    : `/api/admin/lead-scanner/leads/export`;
+};
+
+export const exportAdminSponsorLeads = async (
+  params: ExportAdminSponsorLeadsParams,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getExportAdminSponsorLeadsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportAdminSponsorLeadsQueryKey = (params?: ExportAdminSponsorLeadsParams) => {
+  return [`/api/admin/lead-scanner/leads/export`, ...(params ? [params] : [])] as const;
+};
+
+export const getExportAdminSponsorLeadsQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportAdminSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params: ExportAdminSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportAdminSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportAdminSponsorLeadsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportAdminSponsorLeads>>> = ({
+    signal,
+  }) => exportAdminSponsorLeads(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportAdminSponsorLeads>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportAdminSponsorLeadsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportAdminSponsorLeads>>
+>;
+export type ExportAdminSponsorLeadsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Export the selected sponsor's confirmed report
+ */
+
+export function useExportAdminSponsorLeads<
+  TData = Awaited<ReturnType<typeof exportAdminSponsorLeads>>,
+  TError = ErrorType<unknown>,
+>(
+  params: ExportAdminSponsorLeadsParams,
+  options?: {
+    query?: UseQueryOptions<Awaited<ReturnType<typeof exportAdminSponsorLeads>>, TError, TData>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportAdminSponsorLeadsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Revoke one sponsor scanner without rotating the whole sponsor link
+ */
+export const getRevokeSponsorScannerDeviceUrl = (deviceId: string) => {
+  return `/api/admin/lead-scanner/devices/${deviceId}/revoke`;
+};
+
+export const revokeSponsorScannerDevice = async (
+  deviceId: string,
+  revokeSponsorScannerDeviceBody?: RevokeSponsorScannerDeviceBody,
+  options?: RequestInit,
+): Promise<SuccessResponse> => {
+  return customFetch<SuccessResponse>(getRevokeSponsorScannerDeviceUrl(deviceId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(revokeSponsorScannerDeviceBody),
+  });
+};
+
+export const getRevokeSponsorScannerDeviceMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeSponsorScannerDevice>>,
+    TError,
+    { deviceId: string; data: BodyType<RevokeSponsorScannerDeviceBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof revokeSponsorScannerDevice>>,
+  TError,
+  { deviceId: string; data: BodyType<RevokeSponsorScannerDeviceBody> },
+  TContext
+> => {
+  const mutationKey = ["revokeSponsorScannerDevice"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof revokeSponsorScannerDevice>>,
+    { deviceId: string; data: BodyType<RevokeSponsorScannerDeviceBody> }
+  > = (props) => {
+    const { deviceId, data } = props ?? {};
+
+    return revokeSponsorScannerDevice(deviceId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RevokeSponsorScannerDeviceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof revokeSponsorScannerDevice>>
+>;
+export type RevokeSponsorScannerDeviceMutationBody = BodyType<RevokeSponsorScannerDeviceBody>;
+export type RevokeSponsorScannerDeviceMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Revoke one sponsor scanner without rotating the whole sponsor link
+ */
+export const useRevokeSponsorScannerDevice = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeSponsorScannerDevice>>,
+    TError,
+    { deviceId: string; data: BodyType<RevokeSponsorScannerDeviceBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof revokeSponsorScannerDevice>>,
+  TError,
+  { deviceId: string; data: BodyType<RevokeSponsorScannerDeviceBody> },
+  TContext
+> => {
+  return useMutation(getRevokeSponsorScannerDeviceMutationOptions(options));
+};
+
+/**
+ * @summary List active registrations and badge readiness without exposing badge codes
+ */
+export const getListLeadScannerAttendeesUrl = () => {
+  return `/api/admin/lead-scanner/attendees`;
+};
+
+export const listLeadScannerAttendees = async (
+  options?: RequestInit,
+): Promise<ListLeadScannerAttendees200> => {
+  return customFetch<ListLeadScannerAttendees200>(getListLeadScannerAttendeesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListLeadScannerAttendeesQueryKey = () => {
+  return [`/api/admin/lead-scanner/attendees`] as const;
+};
+
+export const getListLeadScannerAttendeesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listLeadScannerAttendees>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listLeadScannerAttendees>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListLeadScannerAttendeesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listLeadScannerAttendees>>> = ({
+    signal,
+  }) => listLeadScannerAttendees({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listLeadScannerAttendees>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListLeadScannerAttendeesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listLeadScannerAttendees>>
+>;
+export type ListLeadScannerAttendeesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List active registrations and badge readiness without exposing badge codes
+ */
+
+export function useListLeadScannerAttendees<
+  TData = Awaited<ReturnType<typeof listLeadScannerAttendees>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof listLeadScannerAttendees>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListLeadScannerAttendeesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Record disclosure confirmation or exclude an attendee from lead sharing
+ */
+export const getUpdateAttendeeLeadSharingUrl = (attendeeId: number) => {
+  return `/api/admin/lead-scanner/attendees/${attendeeId}/sharing`;
+};
+
+export const updateAttendeeLeadSharing = async (
+  attendeeId: number,
+  updateAttendeeLeadSharingBody: UpdateAttendeeLeadSharingBody,
+  options?: RequestInit,
+): Promise<SuccessResponse> => {
+  return customFetch<SuccessResponse>(getUpdateAttendeeLeadSharingUrl(attendeeId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateAttendeeLeadSharingBody),
+  });
+};
+
+export const getUpdateAttendeeLeadSharingMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAttendeeLeadSharing>>,
+    TError,
+    { attendeeId: number; data: BodyType<UpdateAttendeeLeadSharingBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAttendeeLeadSharing>>,
+  TError,
+  { attendeeId: number; data: BodyType<UpdateAttendeeLeadSharingBody> },
+  TContext
+> => {
+  const mutationKey = ["updateAttendeeLeadSharing"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAttendeeLeadSharing>>,
+    { attendeeId: number; data: BodyType<UpdateAttendeeLeadSharingBody> }
+  > = (props) => {
+    const { attendeeId, data } = props ?? {};
+
+    return updateAttendeeLeadSharing(attendeeId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAttendeeLeadSharingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAttendeeLeadSharing>>
+>;
+export type UpdateAttendeeLeadSharingMutationBody = BodyType<UpdateAttendeeLeadSharingBody>;
+export type UpdateAttendeeLeadSharingMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record disclosure confirmation or exclude an attendee from lead sharing
+ */
+export const useUpdateAttendeeLeadSharing = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAttendeeLeadSharing>>,
+    TError,
+    { attendeeId: number; data: BodyType<UpdateAttendeeLeadSharingBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateAttendeeLeadSharing>>,
+  TError,
+  { attendeeId: number; data: BodyType<UpdateAttendeeLeadSharingBody> },
+  TContext
+> => {
+  return useMutation(getUpdateAttendeeLeadSharingMutationOptions(options));
+};
+
+/**
+ * @summary Replace the hidden QR value so the previous printed QR stops resolving
+ */
+export const getRotateAttendeeBadgeUrl = (attendeeId: number) => {
+  return `/api/admin/lead-scanner/attendees/${attendeeId}/badge/rotate`;
+};
+
+export const rotateAttendeeBadge = async (
+  attendeeId: number,
+  options?: RequestInit,
+): Promise<SuccessResponse> => {
+  return customFetch<SuccessResponse>(getRotateAttendeeBadgeUrl(attendeeId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRotateAttendeeBadgeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rotateAttendeeBadge>>,
+    TError,
+    { attendeeId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rotateAttendeeBadge>>,
+  TError,
+  { attendeeId: number },
+  TContext
+> => {
+  const mutationKey = ["rotateAttendeeBadge"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rotateAttendeeBadge>>,
+    { attendeeId: number }
+  > = (props) => {
+    const { attendeeId } = props ?? {};
+
+    return rotateAttendeeBadge(attendeeId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RotateAttendeeBadgeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rotateAttendeeBadge>>
+>;
+
+export type RotateAttendeeBadgeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Replace the hidden QR value so the previous printed QR stops resolving
+ */
+export const useRotateAttendeeBadge = <TError = ErrorType<unknown>, TContext = unknown>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rotateAttendeeBadge>>,
+    TError,
+    { attendeeId: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof rotateAttendeeBadge>>,
+  TError,
+  { attendeeId: number },
+  TContext
+> => {
+  return useMutation(getRotateAttendeeBadgeMutationOptions(options));
+};
+
+/**
+ * @summary Export first name, last name, job title, company and QR code as CSV
+ */
+export const getExportLeadScannerBadgeDataUrl = () => {
+  return `/api/admin/lead-scanner/badges/export`;
+};
+
+export const exportLeadScannerBadgeData = async (options?: RequestInit): Promise<Blob> => {
+  return customFetch<Blob>(getExportLeadScannerBadgeDataUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportLeadScannerBadgeDataQueryKey = () => {
+  return [`/api/admin/lead-scanner/badges/export`] as const;
+};
+
+export const getExportLeadScannerBadgeDataQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportLeadScannerBadgeData>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof exportLeadScannerBadgeData>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportLeadScannerBadgeDataQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportLeadScannerBadgeData>>> = ({
+    signal,
+  }) => exportLeadScannerBadgeData({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportLeadScannerBadgeData>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportLeadScannerBadgeDataQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportLeadScannerBadgeData>>
+>;
+export type ExportLeadScannerBadgeDataQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Export first name, last name, job title, company and QR code as CSV
+ */
+
+export function useExportLeadScannerBadgeData<
+  TData = Awaited<ReturnType<typeof exportLeadScannerBadgeData>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<Awaited<ReturnType<typeof exportLeadScannerBadgeData>>, TError, TData>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportLeadScannerBadgeDataQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

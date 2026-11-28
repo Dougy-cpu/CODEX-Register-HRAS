@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,8 +22,24 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Check, Link2, Link2Off, CreditCard, FileText } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Link2,
+  Link2Off,
+  CreditCard,
+  FileText,
+  ArrowLeft,
+  ChevronDown,
+} from "lucide-react";
 import type { BookingWithAttendees } from "@/types/booking";
+import { calculateCheckoutPricing } from "@/lib/checkout-pricing";
+import {
+  BILLING_FIELDS,
+  readPaymentDraft,
+  usePaymentDraft,
+  type PaymentDraft,
+} from "@/lib/checkout-payment-draft";
 
 // Fields on the billing form that can be auto-linked to the lead attendee.
 // Editing any of them unlinks just that field; clicking the "Use lead
@@ -49,22 +65,23 @@ function LinkedFieldLabel({
   onRelink: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 mb-1.5">
-      <FormLabel className="!mb-0">{label}</FormLabel>
+    <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <FormLabel className="!mb-0 text-sm font-semibold">{label}</FormLabel>
       {canLink && linked && (
         <span
-          className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary"
+          className="inline-flex shrink-0 items-center text-primary/70"
           title="This field is linked to your lead attendee. Editing it unlinks just this field."
           data-testid={`linked-${field}`}
         >
-          <Link2 className="w-3 h-3" /> Same as lead attendee
+          <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only">Same as lead attendee</span>
         </span>
       )}
       {canLink && !linked && (
         <button
           type="button"
           onClick={onRelink}
-          className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+          className="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2"
           data-testid={`relink-${field}`}
         >
           <Link2Off className="w-3 h-3" /> Use lead attendee
@@ -168,7 +185,7 @@ function readBookingSessionToken(): string | null {
 
 function formatMoney(value: number | undefined) {
   if (value === undefined) return "Calculating";
-  return `GBP ${value.toFixed(2)}`;
+  return `£${value.toFixed(2)}`;
 }
 
 function markCompletionReturn() {
@@ -179,32 +196,17 @@ function markCompletionReturn() {
   window.history.replaceState({ ...(window.history.state ?? {}), checkoutStep: 5 }, "", url);
 }
 
-function StepBadge({ value }: { value: number }) {
-  return (
-    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
-      {value}
-    </span>
-  );
-}
-
-function NextStep({ value, children }: { value: number; children: ReactNode }) {
-  return (
-    <li className="grid grid-cols-[auto_1fr] items-start gap-3 text-sm text-muted-foreground">
-      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-        {value}
-      </span>
-      <span>{children}</span>
-    </li>
-  );
-}
-
 export default function Step4Payment({ booking }: Step4PaymentProps) {
   const queryClient = useQueryClient();
-  const updateBooking = useUpdateBooking();
+  // Checkout drafts must never inherit an admin session's invoice-reissue behaviour.
+  const updateBooking = useUpdateBooking({ request: { headers: { "x-admin-token": "" } } });
   const createStripeSession = useCreateStripeCheckoutSession();
   const createInvoice = useCreateStripeInvoice();
 
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "invoice">("card");
+  const [restoredDraft] = useState(() => readPaymentDraft(booking.id));
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "invoice">(
+    restoredDraft?.paymentMethod ?? (booking.paymentMethod === "invoice" ? "invoice" : "card"),
+  );
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [isFreeConfirming, setIsFreeConfirming] = useState(false);
@@ -224,7 +226,7 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
         }
       })
       .catch(() => {
-        /* silently ignore, help block is non-critical */
+        /* silently ignore — help block is non-critical */
       });
     return () => {
       cancelled = true;
@@ -234,9 +236,14 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
   // so the beforeunload handler does NOT fire a false incomplete-ping.
   const isSubmittingPaymentRef = useRef(false);
 
-  const calculatePricingMutation = useCalculatePricing();
+  const calculatePricingMutation = useCalculatePricing({
+    mutation: { mutationFn: ({ data }) => calculateCheckoutPricing(data) },
+  });
+  const pricingKey = JSON.stringify([booking.passType, booking.quantity, booking.promoCode]);
+  const pricingFor = useRef<string | null>(null);
 
-  useEffect(() => {
+  const refreshPricing = () => {
+    pricingFor.current = pricingKey;
     calculatePricingMutation.mutate({
       data: {
         passType: booking.passType,
@@ -244,15 +251,19 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
         promoCode: booking.promoCode || undefined,
       },
     });
+  };
+
+  useEffect(() => {
+    refreshPricing();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking.passType, booking.quantity]);
+  }, [booking.passType, booking.quantity, booking.promoCode]);
 
   // Abandonment detection: fire incomplete-ping when the user leaves without paying.
   // Two triggers: (1) beforeunload via sendBeacon for tab close / navigation away,
   // (2) a 20-minute setTimeout as a fallback for users who stay but then leave.
   // Both are no-ops if the booking has already been paid/invoiced.
   // The beforeunload beacon is gated on the user having stayed on this step
-  // for at least PING_DWELL_MS so quick bounces do not flood the notification logic.
+  // for at least PING_DWELL_MS so quick bounces (loaded → immediately closed)
   // don't flood the incomplete-booking notification logic. Reaching Step 4
   // already implies the user has progressed past Step 1.
   useEffect(() => {
@@ -304,10 +315,12 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
     };
   }, [booking.id, booking.status]);
 
-  const currentPricing = calculatePricingMutation.data;
+  const currentPricing =
+    pricingFor.current === pricingKey && calculatePricingMutation.isSuccess
+      ? calculatePricingMutation.data
+      : undefined;
   const bookingPassLabel =
     booking.passType === "single" ? "People & Workforce Pass" : "Business Pass";
-  const bookingPassSummary = booking.quantity === 1 ? bookingPassLabel : `${bookingPassLabel}es`;
 
   const billingLead =
     booking.attendees?.find((a) => a.isLead && !a.isTbc) ??
@@ -346,7 +359,7 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
               : f === "billingEmail"
                 ? booking.billingEmail
                 : booking.billingPhone;
-        const savedVal = (savedRaw ?? "").toLowerCase();
+        const savedVal = (restoredDraft?.billing[f] ?? savedRaw ?? "").toLowerCase();
         const linked = leadVal !== "" && (savedVal === "" || savedVal === leadVal);
         return [f, linked];
       }),
@@ -389,14 +402,47 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
       billingPhone: booking.billingPhone || billingLead?.phone || "",
       billingVatNumber: booking.billingVatNumber || "",
       poNumber: booking.poNumber || "",
+      ...restoredDraft?.billing,
     },
   });
-  const watchedPoNumber = form.watch("poNumber")?.trim();
+  const watchedBilling = form.watch();
+  const draft: PaymentDraft = {
+    paymentMethod,
+    billing: Object.fromEntries(
+      BILLING_FIELDS.map((field) => [field, watchedBilling[field] ?? ""]),
+    ) as PaymentDraft["billing"],
+  };
+  const { status: draftStatus, flush: flushDraft } = usePaymentDraft({
+    bookingId: booking.id,
+    draft,
+    restored: restoredDraft !== null,
+    enabled:
+      ["partial", "pending_payment"].includes(booking.status) && !isProcessing && !isFreeConfirming,
+    save: async (data) => {
+      const persisted = await updateBooking.mutateAsync({ id: booking.id, data });
+      await queryClient.cancelQueries({
+        queryKey: ["booking"],
+        predicate: (query) =>
+          (query.state.data as BookingWithAttendees | undefined)?.id === booking.id,
+      });
+      // Browser Back can return to this step before a refetch completes. Keep the
+      // saved billing fields current without overwriting a newer step or status.
+      const billing = Object.fromEntries(
+        [...BILLING_FIELDS, "paymentMethod" as const].map((field) => [field, persisted[field]]),
+      );
+      queryClient.setQueriesData<BookingWithAttendees>({ queryKey: ["booking"] }, (previous) =>
+        previous?.id === booking.id ? { ...previous, ...billing } : previous,
+      );
+      return persisted;
+    },
+  });
 
   const onSubmit = async (data?: z.infer<typeof invoiceSchema>) => {
+    if (!currentPricing || isProcessing) return;
     setIsProcessing(true);
     setPaymentError(null);
     try {
+      await flushDraft();
       await updateBooking.mutateAsync({
         id: booking.id,
         data: {
@@ -458,9 +504,11 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
   };
 
   const handleConfirmFree = async () => {
+    if (!currentPricing || currentPricing.total !== 0 || isFreeConfirming) return;
     setIsFreeConfirming(true);
     setPaymentError(null);
     try {
+      await flushDraft();
       await customFetch(`/api/bookings/${booking.id}/confirm-free`, { method: "POST" });
       markCompletionReturn();
       queryClient.invalidateQueries({ queryKey: ["booking"] });
@@ -490,6 +538,7 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
 
   const savePaymentProgress = async () => {
     setPaymentError(null);
+    await flushDraft();
     await updateBooking.mutateAsync({
       id: booking.id,
       data: {
@@ -521,16 +570,16 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
           <div>
             <h1 className="text-4xl md:text-5xl font-bold mb-4">Confirm Registration</h1>
             <p className="text-lg text-muted-foreground">
-              Your promo code covers the full cost, so no payment is needed.
+              Your promo code covers the full cost — no payment needed.
             </p>
           </div>
 
-          <div className="checkout-card space-y-4 p-6 md:p-8">
-            <div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary/5 p-4 text-foreground">
+          <div className="bg-white border border-border p-6 md:p-8 space-y-4">
+            <div className="flex items-start gap-3 text-green-800 bg-green-50 border border-green-200 p-4">
               <Check className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">Your promo code has been applied</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">
+                <p className="text-sm text-green-700 mt-0.5">
                   This booking is completely free. Click the button below to confirm your place at
                   the summit.
                 </p>
@@ -540,49 +589,54 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
 
           {paymentError && (
             <div
-              className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
               role="alert"
+              className="bg-red-50 border border-red-200 rounded p-4 text-sm text-red-800"
             >
               <p className="font-semibold mb-1">Error</p>
               <p>{paymentError}</p>
             </div>
           )}
 
-          <div className="grid gap-3 border-t border-border pt-6 md:grid-cols-[auto_minmax(240px,1fr)_minmax(240px,1fr)] md:items-start">
-            <Button
-              variant="outline"
-              size="lg"
-              className="checkout-secondary-action order-3 h-14 w-full px-8 text-lg md:order-1 md:w-auto"
-              onClick={async () => {
-                await updateBooking.mutateAsync({ id: booking.id, data: { currentStep: 3 } });
-                queryClient.invalidateQueries({ queryKey: ["booking"] });
-              }}
-            >
-              Back
-            </Button>
-            <SaveAndReturnButton
-              onSave={saveFreeProgress}
-              disabled={isFreeConfirming}
-              className="order-2 items-stretch md:items-center"
-            />
-            <Button
-              size="lg"
-              className="checkout-primary-action order-1 h-14 w-full px-10 text-lg md:order-3"
-              onClick={handleConfirmFree}
-              disabled={isFreeConfirming}
-            >
-              {isFreeConfirming ? "Confirming..." : "Confirm Registration"}
-            </Button>
+          <div className="space-y-3 pt-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+              <Button
+                variant="outline"
+                size="lg"
+                className="px-8 h-14 text-lg border-border"
+                onClick={async () => {
+                  setPaymentError(null);
+                  try {
+                    await flushDraft();
+                    await updateBooking.mutateAsync({ id: booking.id, data: { currentStep: 3 } });
+                    queryClient.invalidateQueries({ queryKey: ["booking"] });
+                  } catch {
+                    setPaymentError("We couldn't save your progress. Please try again.");
+                  }
+                }}
+                disabled={isFreeConfirming || updateBooking.isPending}
+              >
+                Back
+              </Button>
+              <Button
+                size="lg"
+                className="px-10 h-14 text-lg bg-primary hover:bg-primary/90 text-white border-none"
+                onClick={handleConfirmFree}
+                disabled={isFreeConfirming}
+              >
+                {isFreeConfirming ? "Confirming…" : "Confirm Registration"}
+              </Button>
+            </div>
+            <SaveAndReturnButton onSave={saveFreeProgress} disabled={isFreeConfirming} />
           </div>
         </div>
 
         <div className="w-full md:w-[380px] shrink-0 space-y-6">
-          <div className="checkout-card bg-muted p-6">
+          <div className="bg-muted p-6">
             <h3 className="text-xl font-bold mb-6">Order Summary</h3>
             <div className="space-y-4">
               <div className="flex justify-between text-base">
                 <span>
-                  {booking.quantity} x {bookingPassLabel}
+                  {booking.quantity} × {bookingPassLabel}
                 </span>
                 <span>£{currentPricing.baseSubtotal.toFixed(2)}</span>
               </div>
@@ -617,684 +671,521 @@ export default function Step4Payment({ booking }: Step4PaymentProps) {
     );
   }
 
-  if (!isFreeBooking) {
-    const submitLabel = isProcessing
-      ? "Processing..."
-      : paymentMethod === "card"
-        ? "Proceed to secure card payment"
-        : "Confirm registration and email invoice";
+  const submitLabel = isProcessing
+    ? "Processing…"
+    : paymentMethod === "card"
+      ? "Continue to secure payment"
+      : "Confirm booking & email invoice";
+  const invoiceRecipient = watchedBilling.billingEmail?.trim();
+  const fieldClassName = "h-11 rounded-md border-primary/20 bg-white text-sm shadow-none sm:h-10";
+  const contactFields = [
+    {
+      name: "billingName",
+      label: "Billing contact name *",
+      type: "text",
+      autoComplete: "billing name",
+    },
+    {
+      name: "billingCompany",
+      label: "Company name *",
+      type: "text",
+      autoComplete: "billing organization",
+    },
+    {
+      name: "billingEmail",
+      label: "Invoice email address *",
+      type: "email",
+      autoComplete: "billing email",
+    },
+    { name: "billingPhone", label: "Contact number *", type: "tel", autoComplete: "billing tel" },
+  ] as const;
+  const addressFields = [
+    {
+      name: "billingAddressLine1",
+      label: "Address line 1",
+      optional: false,
+      fullWidth: true,
+      autoComplete: "billing address-line1",
+    },
+    {
+      name: "billingAddressLine2",
+      label: "Address line 2",
+      optional: true,
+      fullWidth: true,
+      autoComplete: "billing address-line2",
+    },
+    {
+      name: "billingTown",
+      label: "Town / City",
+      optional: false,
+      fullWidth: false,
+      autoComplete: "billing address-level2",
+    },
+    {
+      name: "billingRegion",
+      label: "Region / County",
+      optional: true,
+      fullWidth: false,
+      autoComplete: "billing address-level1",
+    },
+    {
+      name: "billingPostcode",
+      label: "Postcode",
+      optional: false,
+      fullWidth: false,
+      autoComplete: "billing postal-code",
+    },
+    {
+      name: "billingCountry",
+      label: "Country",
+      optional: false,
+      fullWidth: false,
+      autoComplete: "billing country-name",
+    },
+  ] as const;
 
-    return (
-      <div className="mx-auto w-full max-w-6xl space-y-6">
-        <div className="space-y-2">
-          <h1 className="text-4xl md:text-5xl font-bold">Payment</h1>
-          <p className="max-w-3xl text-lg text-muted-foreground">
-            Choose how to pay, confirm invoice details if required, and finish the registration.
-          </p>
-        </div>
+  return (
+    <div className="mx-auto grid w-full min-w-0 grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1.8fr)_minmax(340px,1fr)] lg:gap-6">
+      <div className="min-w-0 lg:border-r lg:border-primary/15 lg:pr-6">
+        <header className="mb-5 space-y-2">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl xl:text-5xl">
+            Complete your booking
+          </h1>
+          <p className="text-lg text-muted-foreground">Choose how you would like to pay.</p>
+        </header>
 
-        <div className="checkout-metric-strip">
-          <div className="checkout-metric">
-            <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              Booking
-            </p>
-            <p className="mt-1 text-lg font-bold">
-              {booking.quantity} {bookingPassSummary}
-            </p>
-          </div>
-          <div className="checkout-metric">
-            <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              Payment choice
-            </p>
-            <p className="mt-1 text-lg font-bold">
-              {paymentMethod === "card" ? "Card" : "Invoice"}
-            </p>
-          </div>
-          <div className="checkout-metric">
-            <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              Total due
-            </p>
-            <p className="mt-1 text-lg font-bold">{formatMoney(currentPricing?.total)}</p>
-          </div>
-        </div>
-
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="space-y-5">
-            <section className="checkout-card">
-              <div className="border-b border-border/70 p-5">
-                <h2 className="text-xl font-bold">Choose payment method</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Pick the route that matches how you want to complete this booking.
-                </p>
-              </div>
-              <div className="p-5">
-                <RadioGroup
-                  value={paymentMethod}
-                  onValueChange={(val: "card" | "invoice") => setPaymentMethod(val)}
-                  className="grid gap-4 md:grid-cols-2"
-                >
-                  <label
-                    className={`min-h-[132px] cursor-pointer rounded-md border-2 p-5 transition-all hover:shadow-sm ${
-                      paymentMethod === "card"
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:border-primary/40"
-                    }`}
-                    onClick={() => setPaymentMethod("card")}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-start gap-3">
-                        <RadioGroupItem value="card" className="mt-1" />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <CreditCard className="h-5 w-5 text-primary" />
-                            <span className="text-lg font-bold">Pay by card</span>
-                          </div>
-                          <p className="mt-2 text-sm text-muted-foreground">
-                            Pay securely by card through Stripe. This is the fastest route and your
-                            booking will be confirmed after successful payment.
-                          </p>
-                        </div>
-                      </div>
-                      {paymentMethod === "card" && (
-                        <span className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
-                          Selected
-                        </span>
-                      )}
-                    </div>
-                  </label>
-
-                  <label
-                    className={`min-h-[132px] cursor-pointer rounded-md border-2 p-5 transition-all hover:shadow-sm ${
-                      paymentMethod === "invoice"
-                        ? "border-primary bg-primary/5"
-                        : "border-border hover:border-primary/40"
-                    }`}
-                    onClick={() => setPaymentMethod("invoice")}
-                  >
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-start gap-3">
-                        <RadioGroupItem value="invoice" className="mt-1" />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <FileText className="h-5 w-5 text-primary" />
-                            <span className="text-lg font-bold">Pay by invoice</span>
-                          </div>
-                          <p className="mt-2 text-sm text-muted-foreground">
-                            Confirm your registration now and receive a VAT invoice by email.
-                            Finance can pay by bank transfer or using the secure Stripe invoice
-                            payment link.
-                          </p>
-                          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                            The invoice email includes company information, bank details and payment
-                            instructions for your finance team.
-                          </p>
-                        </div>
-                      </div>
-                      {paymentMethod === "invoice" && (
-                        <span className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-white">
-                          Selected
-                        </span>
-                      )}
-                    </div>
-                  </label>
-                </RadioGroup>
-              </div>
-            </section>
-
-            {paymentMethod === "invoice" && (
-              <section className="checkout-card">
-                <div className="border-b border-border/70 p-5">
-                  <div>
-                    <h2 className="text-xl font-bold">Billing details</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Some details may already be copied from the lead attendee.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-4 p-5">
-                  <div className="rounded-md border border-primary/15 bg-primary/5 p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="font-bold text-foreground">How invoice payment works</p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          Confirm your registration now and receive a VAT invoice by email. The
-                          invoice email includes company information, bank details and payment
-                          instructions for your finance team.
-                        </p>
-                      </div>
-                      {invoiceHelpContent && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="border-primary/20 bg-white text-primary hover:bg-primary/5"
-                          onClick={() => setHelpExpanded((v) => !v)}
-                          aria-expanded={helpExpanded}
-                        >
-                          {helpExpanded ? "Hide details" : "View additional details"}
-                        </Button>
-                      )}
-                    </div>
-                    <ol className="mt-4 grid gap-3">
-                      <li className="grid grid-cols-[auto_1fr] gap-3 rounded-md border border-primary/10 bg-white p-3">
-                        <StepBadge value={1} />
-                        <div>
-                          <p className="text-sm font-bold">Confirm registration</p>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            Registration is confirmed and the VAT invoice is emailed immediately to
-                            the billing contact.
-                          </p>
-                        </div>
-                      </li>
-                      <li className="grid grid-cols-[auto_1fr] gap-3 rounded-md border border-primary/10 bg-white p-3">
-                        <StepBadge value={2} />
-                        <div>
-                          <p className="text-sm font-bold">Invoice emailed immediately</p>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            Finance receives company information, bank details and payment
-                            instructions in the invoice email.
-                          </p>
-                        </div>
-                      </li>
-                      <li className="grid grid-cols-[auto_1fr] gap-3 rounded-md border border-primary/10 bg-white p-3">
-                        <StepBadge value={3} />
-                        <div>
-                          <p className="text-sm font-bold">Pay or add a PO later</p>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            Finance can pay by bank transfer or using the secure Stripe invoice
-                            payment link. A PO can be added later if needed.
-                          </p>
-                        </div>
-                      </li>
-                    </ol>
-                    {invoiceHelpContent && helpExpanded && (
-                      <div className="mt-4 border-t border-primary/15 pt-4 text-sm leading-relaxed">
-                        <InvoiceHelpRendered text={invoiceHelpContent} />
-                      </div>
-                    )}
-                  </div>
-
-                  <Form {...form}>
-                    <form
-                      className="space-y-4"
-                      id="invoice-form"
-                      onSubmit={form.handleSubmit(onSubmit)}
-                    >
-                      <section className="rounded-md border border-border/70 p-4">
-                        <div className="mb-4 flex items-start gap-3">
-                          <StepBadge value={1} />
-                          <div>
-                            <h3 className="font-bold">Billing contact</h3>
-                            <p className="text-sm text-muted-foreground">
-                              Linked to lead attendee unless manually changed.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                          <FormField
-                            control={form.control}
-                            name="billingName"
-                            render={({ field }) => (
-                              <FormItem>
-                                <LinkedFieldLabel
-                                  label="Billing contact name *"
-                                  field="billingName"
-                                  linked={linkedFields.billingName}
-                                  canLink={!!getLeadValue("billingName")}
-                                  onRelink={() => relinkField("billingName")}
-                                />
-                                <FormControl>
-                                  <Input
-                                    {...field}
-                                    onChange={(e) => {
-                                      field.onChange(e);
-                                      unlinkField("billingName");
-                                    }}
-                                    className="h-12 bg-white"
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingCompany"
-                            render={({ field }) => (
-                              <FormItem>
-                                <LinkedFieldLabel
-                                  label="Company name *"
-                                  field="billingCompany"
-                                  linked={linkedFields.billingCompany}
-                                  canLink={!!getLeadValue("billingCompany")}
-                                  onRelink={() => relinkField("billingCompany")}
-                                />
-                                <FormControl>
-                                  <Input
-                                    {...field}
-                                    onChange={(e) => {
-                                      field.onChange(e);
-                                      unlinkField("billingCompany");
-                                    }}
-                                    className="h-12 bg-white"
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingEmail"
-                            render={({ field }) => (
-                              <FormItem>
-                                <LinkedFieldLabel
-                                  label="Invoice email address *"
-                                  field="billingEmail"
-                                  linked={linkedFields.billingEmail}
-                                  canLink={!!getLeadValue("billingEmail")}
-                                  onRelink={() => relinkField("billingEmail")}
-                                />
-                                <FormControl>
-                                  <Input
-                                    type="email"
-                                    {...field}
-                                    onChange={(e) => {
-                                      field.onChange(e);
-                                      unlinkField("billingEmail");
-                                    }}
-                                    className="h-12 bg-white"
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingPhone"
-                            render={({ field }) => (
-                              <FormItem>
-                                <LinkedFieldLabel
-                                  label="Purchaser contact number *"
-                                  field="billingPhone"
-                                  linked={linkedFields.billingPhone}
-                                  canLink={!!getLeadValue("billingPhone")}
-                                  onRelink={() => relinkField("billingPhone")}
-                                />
-                                <FormControl>
-                                  <Input
-                                    type="tel"
-                                    {...field}
-                                    onChange={(e) => {
-                                      field.onChange(e);
-                                      unlinkField("billingPhone");
-                                    }}
-                                    className="h-12 bg-white"
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      </section>
-
-                      <section className="rounded-md border border-border/70 p-4">
-                        <div className="mb-4 flex items-start gap-3">
-                          <StepBadge value={2} />
-                          <div>
-                            <h3 className="font-bold">Billing address</h3>
-                            <p className="text-sm text-muted-foreground">
-                              Address fields stay together so the form is easier to scan.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                          <FormField
-                            control={form.control}
-                            name="billingAddressLine1"
-                            render={({ field }) => (
-                              <FormItem className="md:col-span-2">
-                                <FormLabel>Address line 1 *</FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingAddressLine2"
-                            render={({ field }) => (
-                              <FormItem className="md:col-span-2">
-                                <FormLabel>
-                                  Address line 2{" "}
-                                  <span className="font-normal text-muted-foreground">
-                                    (optional)
-                                  </span>
-                                </FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingTown"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Town / City *</FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingRegion"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>
-                                  Region / County{" "}
-                                  <span className="font-normal text-muted-foreground">
-                                    (optional)
-                                  </span>
-                                </FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingPostcode"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Postcode *</FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="billingCountry"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>Country *</FormLabel>
-                                <FormControl>
-                                  <Input {...field} className="h-12 bg-white" />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      </section>
-
-                      <section className="rounded-md border border-border/70 p-4">
-                        <div className="mb-4 flex items-start gap-3">
-                          <StepBadge value={3} />
-                          <div>
-                            <h3 className="font-bold">Invoice references</h3>
-                            <p className="text-sm text-muted-foreground">
-                              Add a PO now if you have one. If not, you can confirm registration and
-                              add it later before payment.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                          <FormField
-                            control={form.control}
-                            name="billingVatNumber"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>
-                                  VAT number{" "}
-                                  <span className="font-normal text-muted-foreground">
-                                    (optional)
-                                  </span>
-                                </FormLabel>
-                                <FormControl>
-                                  <Input
-                                    {...field}
-                                    placeholder="Optional"
-                                    className="h-12 bg-white"
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                          <FormField
-                            control={form.control}
-                            name="poNumber"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormLabel>
-                                  Purchase order number{" "}
-                                  <span className="font-normal text-muted-foreground">
-                                    (optional)
-                                  </span>
-                                </FormLabel>
-                                <FormControl>
-                                  <Input
-                                    {...field}
-                                    placeholder="e.g. PO-12345"
-                                    className="h-12 bg-white"
-                                    maxLength={30}
-                                  />
-                                </FormControl>
-                                <FormMessage />
-                                {watchedPoNumber ? (
-                                  <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-xs leading-relaxed text-primary">
-                                    <p className="font-bold">PO number ready for invoice.</p>
-                                    <p className="mt-1">
-                                      This PO number will appear on your invoice.
-                                    </p>
-                                  </div>
-                                ) : (
-                                  <div className="rounded-md border border-primary/15 bg-primary/5 p-3 text-xs leading-relaxed text-muted-foreground">
-                                    <p className="font-bold text-foreground">
-                                      No PO number yet? That is fine.
-                                    </p>
-                                    <p className="mt-1">
-                                      You can confirm registration now and add the PO later using
-                                      the secure link in the invoice email. Once added, we will
-                                      email a revised invoice with the PO included.
-                                    </p>
-                                  </div>
-                                )}
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      </section>
-                    </form>
-                  </Form>
-                </div>
-              </section>
-            )}
-
-            {paymentError && (
+        <section aria-label="Payment options" className="space-y-3">
+          <RadioGroup
+            aria-label="Payment method"
+            value={paymentMethod}
+            disabled={isProcessing}
+            onValueChange={(value: "card" | "invoice") => setPaymentMethod(value)}
+            className="grid gap-3 sm:grid-cols-2"
+          >
+            {(
+              [
+                {
+                  value: "card",
+                  label: "Pay by card",
+                  description: "Continue to secure payment with Stripe.",
+                  Icon: CreditCard,
+                },
+                {
+                  value: "invoice",
+                  label: "Pay by invoice",
+                  description: "Confirm now. Pay by invoice.",
+                  Icon: FileText,
+                },
+              ] as const
+            ).map(({ value, label, description, Icon }) => (
               <div
-                className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
-                role="alert"
+                key={value}
+                className={`min-w-0 rounded-md border p-4 transition-colors ${isProcessing ? "cursor-default" : "cursor-pointer"} ${paymentMethod === value ? "border-primary bg-[#fff4f1]" : "border-primary/20 bg-white hover:border-primary/50"}`}
+                onClick={() => !isProcessing && setPaymentMethod(value)}
               >
-                <p className="mb-1 font-semibold">Payment error</p>
-                <p>{paymentError}</p>
-                <p className="mt-2 text-red-700">
-                  If this continues, please email us at{" "}
-                  <a href="mailto:info@hranalyticssummit.com" className="underline">
-                    info@hranalyticssummit.com
-                  </a>{" "}
-                  to complete your registration.
-                </p>
-              </div>
-            )}
-          </div>
-
-          <aside className="space-y-5 lg:sticky lg:top-28">
-            <section className="checkout-card">
-              <div className="border-b border-border/70 p-5">
-                <h3 className="text-lg font-bold">Order summary</h3>
-              </div>
-              <div className="space-y-3 p-5">
-                {currentPricing ? (
-                  <>
-                    <div className="flex justify-between gap-4 text-sm">
-                      <span className="text-muted-foreground">Pass type</span>
-                      <strong className="text-right">{bookingPassLabel}</strong>
+                <div className="flex min-w-0 items-start gap-3">
+                  <RadioGroupItem value={value} aria-label={label} className="mt-0.5 shrink-0" />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="text-lg font-bold leading-snug">{label}</span>
                     </div>
-                    <div className="flex justify-between gap-4 text-sm">
-                      <span className="text-muted-foreground">Quantity</span>
-                      <strong>{booking.quantity}</strong>
-                    </div>
-                    <div className="flex justify-between gap-4 text-sm">
-                      <span className="text-muted-foreground">Subtotal</span>
-                      <strong>{formatMoney(currentPricing.baseSubtotal)}</strong>
-                    </div>
-                    {currentPricing.groupDiscountAmount > 0 && (
-                      <div className="flex justify-between gap-4 text-sm font-bold text-primary">
-                        <span>Group discount</span>
-                        <span>-{formatMoney(currentPricing.groupDiscountAmount)}</span>
-                      </div>
-                    )}
-                    {currentPricing.promoDiscountAmount > 0 && (
-                      <div className="flex justify-between gap-4 text-sm font-bold text-primary">
-                        <span>Promo code</span>
-                        <span>-{formatMoney(currentPricing.promoDiscountAmount)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between gap-4 text-sm">
-                      <span className="text-muted-foreground">VAT (20%)</span>
-                      <strong>{formatMoney(currentPricing.vatAmount)}</strong>
-                    </div>
-                    <div className="flex justify-between gap-4 border-t border-border pt-4 text-xl font-bold">
-                      <span>Total</span>
-                      <span>{formatMoney(currentPricing.total)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="animate-pulse space-y-3">
-                    <div className="h-4 rounded bg-border" />
-                    <div className="h-4 rounded bg-border" />
-                    <div className="h-4 rounded bg-border" />
+                    <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
                   </div>
-                )}
+                </div>
               </div>
-            </section>
+            ))}
+          </RadioGroup>
 
-            <section className="checkout-card">
-              <div className="flex items-center justify-between gap-4 border-b border-border/70 p-5">
-                <h3 className="text-lg font-bold">What happens next</h3>
-                <span className="rounded-md bg-primary/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary">
-                  {paymentMethod === "card" ? "Card selected" : "Invoice selected"}
-                </span>
-              </div>
-              <div className="p-5">
-                <ol className="space-y-3">
-                  {paymentMethod === "card" ? (
-                    <>
-                      <NextStep value={1}>You are taken to Stripe to pay securely.</NextStep>
-                      <NextStep value={2}>
-                        Your booking is confirmed after successful payment.
-                      </NextStep>
-                      <NextStep value={3}>
-                        A confirmation email is sent to the lead attendee.
-                      </NextStep>
-                    </>
+          {paymentMethod === "invoice" ? (
+            <>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                We’ll email your VAT invoice with supplier details, bank details and a secure
+                payment link.
+              </p>
+              <button
+                type="button"
+                className="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-primary underline underline-offset-4"
+                aria-expanded={helpExpanded}
+                aria-controls="invoice-payment-help"
+                onClick={() => setHelpExpanded((expanded) => !expanded)}
+              >
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 ${helpExpanded ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
+                How invoice payment works
+              </button>
+              {helpExpanded && (
+                <div
+                  id="invoice-payment-help"
+                  className="space-y-3 rounded-md border border-primary/15 bg-[#fff4f1] p-4 text-sm leading-relaxed"
+                >
+                  {invoiceHelpContent ? (
+                    <InvoiceHelpRendered text={invoiceHelpContent} />
                   ) : (
                     <>
-                      <NextStep value={1}>
-                        Registration is confirmed and the VAT invoice is emailed immediately.
-                      </NextStep>
-                      <NextStep value={2}>
-                        Finance receives company information, bank details and payment instructions.
-                      </NextStep>
-                      <NextStep value={3}>
-                        Finance can pay by bank transfer or using the secure Stripe invoice payment
-                        link. A PO can be added later if needed.
-                      </NextStep>
+                      <p>
+                        Your registration is confirmed when the invoice is issued. Payment is due
+                        within 14 days, or before the event if sooner, by bank transfer or the
+                        secure Stripe payment link.
+                      </p>
+                      <p>
+                        You can add a PO number or update billing details before payment using the
+                        secure link in your invoice email. We’ll email a revised invoice
+                        automatically.
+                      </p>
                     </>
                   )}
-                </ol>
-              </div>
-            </section>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Your booking is confirmed after payment. A confirmation email is sent to the lead
+              attendee.
+            </p>
+          )}
+        </section>
 
-            <section className="checkout-card p-5">
-              <div className="flex flex-col gap-3">
-                {paymentMethod === "invoice" && (
-                  <div className="rounded-md border border-primary/15 bg-primary/5 p-3 text-xs leading-relaxed text-muted-foreground">
-                    <p className="font-bold text-foreground">Ready to issue the invoice?</p>
-                    <p className="mt-1">
-                      This confirms the registration and emails the invoice to the billing contact.
-                      PO and billing details can still be updated before payment.
-                    </p>
-                  </div>
+        {paymentMethod === "invoice" && (
+          <section
+            className="mt-6 border-t border-primary/15 pt-5"
+            aria-labelledby="billing-details-heading"
+          >
+            <div className="mb-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <h2 id="billing-details-heading" className="text-2xl font-bold tracking-tight">
+                  Billing details
+                </h2>
+                {draftStatus !== "error" && (
+                  <p
+                    role="status"
+                    className={`inline-flex items-center gap-2 text-xs ${draftStatus === "saved" ? "text-green-700" : "text-muted-foreground"}`}
+                  >
+                    {draftStatus === "saved" && (
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {draftStatus === "saving" ? "Saving billing details…" : "Billing details saved"}
+                  </p>
                 )}
-                <Button
-                  size="lg"
-                  className="checkout-primary-action h-14 w-full min-w-0 px-6 text-base"
-                  onClick={() => {
-                    if (paymentMethod === "invoice") {
-                      void form.handleSubmit(onSubmit)();
-                    } else {
-                      void onSubmit();
-                    }
-                  }}
-                  disabled={isProcessing}
-                >
-                  {submitLabel}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="checkout-secondary-action h-12 w-full min-w-0 px-5 text-sm"
-                  onClick={async () => {
-                    setPaymentError(null);
-                    try {
-                      await updateBooking.mutateAsync({
-                        id: booking.id,
-                        data: { currentStep: 3 },
-                      });
-                      queryClient.invalidateQueries({ queryKey: ["booking"] });
-                    } catch (e) {
-                      const err = e as { data?: { error?: string }; message?: string };
-                      setPaymentError(
-                        err?.data?.error ||
-                          err?.message ||
-                          "We could not return to attendee details. Please try again.",
-                      );
-                    }
-                  }}
-                  disabled={isProcessing}
-                >
-                  Back to attendees
-                </Button>
-                <SaveAndReturnButton
-                  onSave={savePaymentProgress}
-                  disabled={isProcessing}
-                  buttonClassName="text-base"
-                />
               </div>
-            </section>
-          </aside>
-        </div>
-      </div>
-    );
-  }
+              <p className="text-sm text-muted-foreground">
+                Pre-filled from your lead attendee. Edit if finance needs different details.
+              </p>
+              {draftStatus === "error" && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                >
+                  <p>We couldn't save your billing details. Keep this page open and retry.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => {
+                      void flushDraft().catch(() => {});
+                    }}
+                  >
+                    Retry saving details
+                  </Button>
+                </div>
+              )}
+            </div>
 
-  return null;
+            <Form {...form}>
+              <fieldset disabled={isProcessing} className="min-w-0">
+                <form
+                  id="invoice-form"
+                  className="space-y-5"
+                  onSubmit={form.handleSubmit(onSubmit)}
+                >
+                  <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                    {contactFields.map(({ name, label, type, autoComplete }) => (
+                      <FormField
+                        key={name}
+                        control={form.control}
+                        name={name}
+                        render={({ field }) => (
+                          <FormItem className="min-w-0 space-y-1.5">
+                            <LinkedFieldLabel
+                              label={label}
+                              field={name}
+                              linked={linkedFields[name]}
+                              canLink={!!getLeadValue(name)}
+                              onRelink={() => relinkField(name)}
+                            />
+                            <FormControl>
+                              <Input
+                                {...field}
+                                type={type}
+                                autoComplete={autoComplete}
+                                aria-required="true"
+                                className={fieldClassName}
+                                onChange={(event) => {
+                                  field.onChange(event);
+                                  unlinkField(name);
+                                }}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    ))}
+                  </div>
+
+                  <section aria-labelledby="billing-address-heading">
+                    <h3 id="billing-address-heading" className="mb-3 text-lg font-bold">
+                      Billing address
+                    </h3>
+                    <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                      {addressFields.map(({ name, label, optional, fullWidth, autoComplete }) => (
+                        <FormField
+                          key={name}
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => (
+                            <FormItem
+                              className={`min-w-0 space-y-1.5 ${fullWidth ? "sm:col-span-2" : ""}`}
+                            >
+                              <FormLabel className="text-sm font-semibold">
+                                {label}
+                                {optional ? (
+                                  <span className="font-normal text-muted-foreground">
+                                    {" "}
+                                    (optional)
+                                  </span>
+                                ) : (
+                                  " *"
+                                )}
+                              </FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  autoComplete={autoComplete}
+                                  aria-required={!optional}
+                                  className={fieldClassName}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </section>
+
+                  <section aria-labelledby="invoice-references-heading">
+                    <h3 id="invoice-references-heading" className="mb-3 text-lg font-bold">
+                      Invoice references
+                    </h3>
+                    <div className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+                      {(
+                        [
+                          { name: "billingVatNumber", label: "VAT number" },
+                          { name: "poNumber", label: "PO number" },
+                        ] as const
+                      ).map(({ name, label }) => (
+                        <FormField
+                          key={name}
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => (
+                            <FormItem className="min-w-0 space-y-1.5">
+                              <FormLabel className="text-sm font-semibold">
+                                {label}{" "}
+                                <span className="font-normal text-muted-foreground">
+                                  (optional)
+                                </span>
+                              </FormLabel>
+                              <FormControl>
+                                <Input {...field} className={fieldClassName} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                      You can add a PO number or update billing details later, before payment, using
+                      the secure link in your invoice email. We’ll email a revised invoice
+                      automatically.
+                    </p>
+                  </section>
+                </form>
+              </fieldset>
+            </Form>
+          </section>
+        )}
+
+        <Button
+          variant="link"
+          className="mt-3 h-auto min-h-11 gap-2 px-0 text-sm text-primary underline underline-offset-4"
+          onClick={async () => {
+            setPaymentError(null);
+            try {
+              await flushDraft();
+              await updateBooking.mutateAsync({ id: booking.id, data: { currentStep: 3 } });
+              queryClient.invalidateQueries({ queryKey: ["booking"] });
+            } catch (error) {
+              const err = error as { data?: { error?: string }; message?: string };
+              setPaymentError(
+                err?.data?.error ||
+                  err?.message ||
+                  "We could not return to attendee details. Please try again.",
+              );
+            }
+          }}
+          disabled={isProcessing}
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to attendees
+        </Button>
+      </div>
+
+      <aside
+        className="min-w-0 rounded-lg bg-[#fff4f1] p-5 sm:p-6"
+        aria-labelledby="payment-booking-summary"
+      >
+        <h2
+          id="payment-booking-summary"
+          className="border-b border-primary/15 pb-4 text-2xl font-bold tracking-tight"
+        >
+          Your booking
+        </h2>
+        {calculatePricingMutation.isError && (
+          <div
+            role="alert"
+            className="mt-5 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+          >
+            <p>We couldn't update your total. Please retry before confirming your booking.</p>
+            <Button type="button" variant="outline" className="mt-2" onClick={refreshPricing}>
+              Retry total
+            </Button>
+          </div>
+        )}
+        {currentPricing ? (
+          <>
+            <dl className="space-y-4 py-5 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="min-w-0 text-muted-foreground">
+                  {booking.quantity} × {bookingPassLabel}
+                </dt>
+                <dd className="shrink-0 font-medium tabular-nums">
+                  {formatMoney(currentPricing.baseSubtotal)}
+                </dd>
+              </div>
+              {currentPricing.groupDiscountAmount > 0 && (
+                <div className="flex justify-between gap-4">
+                  <dt className="min-w-0 text-muted-foreground">
+                    Group saving ({currentPricing.groupDiscountPercent}%)
+                  </dt>
+                  <dd className="shrink-0 font-medium tabular-nums text-green-700">
+                    −{formatMoney(currentPricing.groupDiscountAmount)}
+                  </dd>
+                </div>
+              )}
+              {currentPricing.promoDiscountAmount > 0 && (
+                <div className="flex justify-between gap-4">
+                  <dt className="min-w-0 break-words text-muted-foreground">
+                    Promo code{booking.promoCode ? ` (${booking.promoCode})` : ""}
+                  </dt>
+                  <dd className="shrink-0 font-medium tabular-nums text-green-700">
+                    −{formatMoney(currentPricing.promoDiscountAmount)}
+                  </dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd className="shrink-0 font-medium tabular-nums">
+                  {formatMoney(currentPricing.subtotalAfterDiscounts)}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted-foreground">VAT (20%)</dt>
+                <dd className="shrink-0 font-medium tabular-nums">
+                  {formatMoney(currentPricing.vatAmount)}
+                </dd>
+              </div>
+            </dl>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 border-y border-primary/15 py-5">
+              <span className="text-base font-bold">Total including VAT</span>
+              <strong className="text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
+                {formatMoney(currentPricing.total)}
+              </strong>
+            </div>
+          </>
+        ) : !calculatePricingMutation.isError ? (
+          <p role="status" className="py-6 text-sm text-muted-foreground">
+            Updating your total…
+          </p>
+        ) : null}
+
+        <div className="space-y-4 pt-5">
+          <p className="break-words text-sm leading-relaxed text-muted-foreground">
+            {paymentMethod === "invoice" ? (
+              <>
+                This confirms your {booking.quantity === 1 ? "place" : "places"} and emails the
+                invoice to {invoiceRecipient || "your billing contact"}. No payment is taken now.
+              </>
+            ) : (
+              <>
+                Continue to Stripe to pay securely. We’ll confirm your booking and email the lead
+                attendee after payment.
+              </>
+            )}
+          </p>
+          {paymentError && (
+            <div
+              role="alert"
+              className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              <p className="mb-1 font-semibold">We couldn't complete that step</p>
+              <p className="break-words">{paymentError}</p>
+              <p className="mt-2">
+                If this continues,{" "}
+                <a href="mailto:douglas@peoplestrategyhub.com" className="underline">
+                  contact the event team
+                </a>{" "}
+                for help.
+              </p>
+            </div>
+          )}
+          <Button
+            size="lg"
+            className="checkout-primary-action h-auto min-h-12 w-full min-w-0 whitespace-normal rounded-md px-5 py-3 text-base leading-snug"
+            onClick={() => {
+              if (paymentMethod === "invoice") {
+                void form.handleSubmit(onSubmit)();
+              } else {
+                void onSubmit();
+              }
+            }}
+            disabled={isProcessing || !currentPricing}
+          >
+            <span>{submitLabel}</span>
+          </Button>
+          {paymentMethod === "invoice" && (
+            <p className="text-center text-sm leading-relaxed text-muted-foreground">
+              Payment due within 14 days, or before the event if sooner.
+            </p>
+          )}
+          <SaveAndReturnButton
+            onSave={savePaymentProgress}
+            disabled={isProcessing}
+            appearance="link"
+          />
+        </div>
+        <div className="mt-5 border-t border-primary/15 pt-4 text-center">
+          <a
+            href="mailto:douglas@peoplestrategyhub.com"
+            className="inline-flex min-h-10 items-center text-sm font-medium text-primary underline underline-offset-4"
+          >
+            Need help? Contact the event team
+          </a>
+        </div>
+      </aside>
+    </div>
+  );
 }

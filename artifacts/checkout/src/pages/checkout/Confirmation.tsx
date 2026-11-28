@@ -1,4 +1,8 @@
-import { useEffect } from "react";
+import {
+  hubLinkedIn,
+  registrationEventLink,
+  summitLinkedIn,
+} from "../../../../../lib/registration-community.mjs";
 import { CheckCircle2, FileText, Calendar, MapPin, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BookingWithAttendees } from "@/types/booking";
@@ -10,11 +14,7 @@ interface ConfirmationProps {
 }
 
 export default function Confirmation({ booking }: ConfirmationProps) {
-  useEffect(() => {
-    // If we landed here after stripe redirect, we might want to check the session_id
-    // session_id is available via new URLSearchParams(window.location.search).get('session_id') if needed
-    // For now, assume backend webhook handles fulfillment, we just show success
-  }, []);
+  const linkedInEvent = registrationEventLink(booking.orderReference, "2026");
 
   const isInvoiceBooking = booking.paymentMethod === "invoice";
   const invoiceIsPaid = booking.status === "paid";
@@ -235,6 +235,51 @@ export default function Confirmation({ booking }: ConfirmationProps) {
           A confirmation email has been sent to the lead attendee. If the email does not arrive
           within a few minutes, please check your junk or spam folder.
         </p>
+        <section
+          aria-labelledby="community-heading"
+          className="checkout-card mx-auto mb-6 max-w-2xl p-5 text-left"
+        >
+          <h2 id="community-heading" className="mb-3 text-lg font-bold">
+            Stay connected on LinkedIn
+          </h2>
+          <ul className="space-y-3 text-sm text-muted-foreground">
+            {linkedInEvent && (
+              <li>
+                <a
+                  href={linkedInEvent}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground underline underline-offset-4"
+                >
+                  Meet speakers and fellow attendees
+                </a>{" "}
+                in the LinkedIn event before the Summit.
+              </li>
+            )}
+            <li>
+              <a
+                href={summitLinkedIn}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-foreground underline underline-offset-4"
+              >
+                Follow HR Analytics Summit
+              </a>{" "}
+              for speaker and programme announcements.
+            </li>
+            <li>
+              <a
+                href={hubLinkedIn}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-foreground underline underline-offset-4"
+              >
+                Follow People Strategy Hub
+              </a>{" "}
+              for local meet-ups, other HR events and new talks from the Content Hub.
+            </li>
+          </ul>
+        </section>
         <Button
           size="lg"
           className="checkout-primary-action h-14 px-10 text-lg"

@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import type Stripe from "stripe";
 import { eq, desc, asc, or, and, sql, count, notInArray, isNull } from "drizzle-orm";
 import ExcelJS from "exceljs";
@@ -14,6 +14,7 @@ import {
   passConfigTable,
   activityLogTable,
   emailLogsTable,
+  sponsorsTable,
 } from "@workspace/db";
 import {
   adminAuth,
@@ -44,6 +45,14 @@ import {
   createSessionSchedulerWorkbook,
   getSessionSchedulerExportFilename,
 } from "../lib/session-scheduler-export";
+import { releaseSponsorRedemption, restoreSponsorRedemption } from "../lib/sponsor-redemptions";
+import { closePendingCheckoutsForInvoice } from "../lib/stripe-checkout";
+
+import {
+  PaymentOperationError,
+  withPaymentOperation,
+  type PaymentOperations,
+} from "../lib/payment-operations";
 
 const router: IRouter = Router();
 
@@ -178,29 +187,31 @@ router.get("/admin/stats", adminAuth, async (_req, res): Promise<void> => {
   const allBookings = await db.select().from(bookingsTable);
 
   const completed = allBookings.filter((b) => b.status === "paid" || b.status === "invoiced");
+  const sponsorStaff = completed.filter((b) => b.registrationSource === "sponsor_staff");
+  const commercialCompleted = completed.filter((b) => b.registrationSource !== "sponsor_staff");
   const partial = allBookings.filter((b) => b.status === "partial");
 
-  const totalRevenue = completed.reduce(
+  const totalRevenue = commercialCompleted.reduce(
     (sum, b) => sum + parseFloat(b.totalAmount?.toString() || "0"),
     0,
   );
-  const totalVat = completed.reduce(
+  const totalVat = commercialCompleted.reduce(
     (sum, b) => sum + parseFloat(b.vatAmount?.toString() || "0"),
     0,
   );
 
   const passCounts = {
-    single: completed
+    single: commercialCompleted
       .filter((b) => b.passType === "single")
       .reduce((sum, booking) => sum + booking.quantity, 0),
-    business: completed
+    business: commercialCompleted
       .filter((b) => b.passType === "business")
       .reduce((sum, booking) => sum + booking.quantity, 0),
   };
 
   const paymentMethodCounts = {
-    card: completed.filter((b) => b.paymentMethod === "card").length,
-    invoice: completed.filter((b) => b.paymentMethod === "invoice").length,
+    card: commercialCompleted.filter((b) => b.paymentMethod === "card").length,
+    invoice: commercialCompleted.filter((b) => b.paymentMethod === "invoice").length,
   };
 
   const allAttendees = await db.select().from(attendeesTable);
@@ -231,7 +242,8 @@ router.get("/admin/stats", adminAuth, async (_req, res): Promise<void> => {
 
   res.json({
     totalRegistrations: allBookings.length,
-    completedRegistrations: completed.length,
+    completedRegistrations: commercialCompleted.length,
+    sponsorStaffCount: sponsorStaff.reduce((sum, booking) => sum + booking.quantity, 0),
     partialRegistrations: partial.length,
     totalRevenue: parseFloat(totalRevenue.toFixed(2)),
     totalVat: parseFloat(totalVat.toFixed(2)),
@@ -392,6 +404,7 @@ router.post("/admin/registrations", adminAuth, async (req, res): Promise<void> =
         promoDiscountAmount: null,
         paymentMethod: "invoice",
         manualEntry: true,
+        registrationSource: "manual",
         currentStep: 4,
         billingName: `${cleanFirstName} ${cleanLastName}`,
         billingCompany: cleanCompany,
@@ -695,6 +708,7 @@ router.post("/admin/registrations/:id/redeliver", adminAuth, async (req, res): P
     res.status(404).json({ error: "Booking not found" });
     return;
   }
+
   if (existing.status !== "paid" && existing.status !== "invoiced") {
     res.status(400).json({
       error: "Only confirmed (paid/invoiced) bookings can be redelivered",
@@ -729,6 +743,13 @@ router.post(
 
     if (!booking) {
       res.status(404).json({ error: "Booking not found" });
+      return;
+    }
+    if (booking.registrationSource === "sponsor_staff") {
+      res.status(409).json({
+        error:
+          "Sponsor staff do not receive a receipt email. Use Redeliver failed delivery instead.",
+      });
       return;
     }
     if (booking.status !== "paid" && booking.status !== "invoiced") {
@@ -798,6 +819,12 @@ router.post(
 
     if (!booking) {
       res.status(404).json({ error: "Booking not found" });
+      return;
+    }
+    if (booking.registrationSource === "sponsor_staff") {
+      res.status(409).json({
+        error: "Use Redeliver failed delivery for the sponsor staff welcome email.",
+      });
       return;
     }
     if (booking.status !== "paid" && booking.status !== "invoiced") {
@@ -947,7 +974,18 @@ router.post(
   },
 );
 
-router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Promise<void> => {
+async function updateAdminBookingStatus(
+  req: Request,
+  res: Response,
+  ops: PaymentOperations,
+  deferred: Array<() => Promise<unknown>>,
+): Promise<Record<string, unknown> | undefined> {
+  const redemptionOptions = {
+    connection: ops.db,
+    deferNotification: (send: () => Promise<unknown>) => {
+      deferred.push(send);
+    },
+  };
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const id = parseInt(raw, 10);
   const { status } = req.body as { status: string };
@@ -967,11 +1005,14 @@ router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Pro
     return;
   }
 
-  const [existing] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, id));
+  const [existing] = await ops.db.select().from(bookingsTable).where(eq(bookingsTable.id, id));
   if (!existing) {
     res.status(404).json({ error: "Booking not found" });
     return;
   }
+
+  const terminalStatuses = new Set(["cancelled", "refunded", "transferred"]);
+  const activeStatuses = new Set(["paid", "invoiced"]);
 
   let finalStatus = status;
   let stripeAction:
@@ -981,10 +1022,7 @@ router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Pro
     | "invoice_already_paid"
     | "skipped"
     | "failed" = "skipped";
-  const statusUpdates: Partial<typeof bookingsTable.$inferInsert> = {
-    status: finalStatus as typeof existing.status,
-    updatedAt: new Date(),
-  };
+  const statusUpdates: Partial<typeof bookingsTable.$inferInsert> = {};
 
   if (
     status === "paid" &&
@@ -1040,11 +1078,47 @@ router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Pro
 
   if (status === "cancelled") {
     const stripe = getStripe();
-    const needsInvoiceVoid = existing.status === "invoiced" && !!existing.stripeInvoiceId;
+    const invoiceAttempts = await ops.attempts("invoice");
+    if (
+      invoiceAttempts.some(
+        (attempt) =>
+          !["expired", "superseded"].includes(attempt.status) &&
+          attempt.steps.invoice &&
+          !attempt.steps.invoice.resultId &&
+          !attempt.steps.invoice.rejected,
+      )
+    ) {
+      throw new PaymentOperationError(
+        "The invoice outcome is still uncertain. Resume invoice setup or review it in Stripe before cancelling this booking.",
+      );
+    }
+    const invoiceId =
+      existing.stripeInvoiceId ||
+      invoiceAttempts.find(
+        (attempt) =>
+          !["expired", "superseded"].includes(attempt.status) && attempt.steps.invoice?.resultId,
+      )?.steps.invoice.resultId;
+    const needsInvoiceVoid =
+      ["partial", "pending_payment", "invoiced"].includes(existing.status) && !!invoiceId;
     const needsCardRefund =
-      existing.status === "paid" &&
+      ["paid", "partial", "pending_payment"].includes(existing.status) &&
       existing.paymentMethod === "card" &&
       !!existing.stripePaymentIntentId;
+
+    if (
+      !stripe &&
+      existing.stripeSessionId &&
+      ["partial", "pending_payment"].includes(existing.status)
+    ) {
+      throw new PaymentOperationError(
+        "Stripe is not configured; the open checkout cannot be closed safely.",
+        503,
+      );
+    }
+
+    if (stripe && !needsCardRefund && ["partial", "pending_payment"].includes(existing.status)) {
+      await closePendingCheckoutsForInvoice(stripe, ops, existing);
+    }
 
     if (!stripe && (needsInvoiceVoid || needsCardRefund)) {
       stripeAction = "failed";
@@ -1054,7 +1128,12 @@ router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Pro
       );
     } else if (stripe && needsInvoiceVoid) {
       try {
-        await stripe.invoices.voidInvoice(existing.stripeInvoiceId!);
+        const current = await stripe.invoices.retrieve(invoiceId!);
+        if (current.status === "draft") await stripe.invoices.del(invoiceId!);
+        else if (["open", "uncollectible"].includes(current.status || ""))
+          await stripe.invoices.voidInvoice(invoiceId!);
+        else if (current.status !== "void")
+          throw new Error("Invoice is paid or its cancellation status is uncertain");
         stripeAction = "invoice_voided";
       } catch (err) {
         logger.error({ err, bookingId: id }, "Failed to void Stripe invoice on cancellation");
@@ -1070,26 +1149,139 @@ router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Pro
         stripeAction = "failed";
       }
     }
+    if (stripeAction === "failed") {
+      res.status(502).json({
+        error: "Stripe cancellation could not be verified; booking status was not changed",
+        stripeAction,
+      });
+      return;
+    }
   }
 
-  statusUpdates.status = finalStatus as typeof existing.status;
+  let sponsorAllocationRestored = false;
+  if (
+    typeof existing.sponsorId === "number" &&
+    existing.registrationSource !== "sponsor_staff" &&
+    terminalStatuses.has(existing.status) &&
+    activeStatuses.has(finalStatus)
+  ) {
+    sponsorAllocationRestored = await restoreSponsorRedemption(existing.id, redemptionOptions);
+    if (!sponsorAllocationRestored) {
+      res.status(409).json({
+        error: "This sponsor allocation no longer has capacity, so the booking cannot be restored",
+      });
+      return;
+    }
+  }
 
-  const [updated] = await db
-    .update(bookingsTable)
-    .set(statusUpdates)
-    .where(eq(bookingsTable.id, id))
-    .returning();
+  let updated: typeof bookingsTable.$inferSelect;
+  try {
+    if (
+      existing.registrationSource === "sponsor_staff" &&
+      typeof existing.sponsorId === "number" &&
+      terminalStatuses.has(existing.status) &&
+      activeStatuses.has(finalStatus)
+    ) {
+      const restored = await ops.db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM sponsors WHERE id = ${existing.sponsorId} FOR UPDATE`);
+        const [sponsor] = await tx
+          .select({ staffAllocation: sponsorsTable.staffAllocation })
+          .from(sponsorsTable)
+          .where(eq(sponsorsTable.id, existing.sponsorId!));
+        if (!sponsor) return null;
+        const [usage] = await tx
+          .select({ active: count() })
+          .from(bookingsTable)
+          .where(
+            and(
+              eq(bookingsTable.sponsorId, existing.sponsorId!),
+              eq(bookingsTable.registrationSource, "sponsor_staff"),
+              or(eq(bookingsTable.status, "paid"), eq(bookingsTable.status, "invoiced")),
+            ),
+          );
+        if (Number(usage?.active ?? 0) + existing.quantity > sponsor.staffAllocation) return null;
+        const [row] = await tx
+          .update(bookingsTable)
+          .set({
+            status: finalStatus as typeof existing.status,
+            updatedAt: new Date(),
+            ...statusUpdates,
+          })
+          .where(eq(bookingsTable.id, id))
+          .returning();
+        return row ?? null;
+      });
+      if (!restored) {
+        res.status(409).json({
+          error: "This sponsor's staff allocation is full, so the registration cannot be restored",
+        });
+        return;
+      }
+      updated = restored;
+    } else {
+      [updated] = await ops.db
+        .update(bookingsTable)
+        .set({
+          status: finalStatus as typeof existing.status,
+          updatedAt: new Date(),
+          ...statusUpdates,
+        })
+        .where(eq(bookingsTable.id, id))
+        .returning();
+    }
+  } catch (error) {
+    if (sponsorAllocationRestored) {
+      await releaseSponsorRedemption(
+        existing.id,
+        "admin_restore_database_update_failed",
+        redemptionOptions,
+      );
+    }
+    throw error;
+  }
 
-  await logAdminAction({
-    type: "admin_booking_status_changed",
-    bookingId: id,
-    summary: `Booking ${existing.orderReference || `#${id}`}: ${existing.status} → ${finalStatus}`,
-    before: { status: existing.status },
-    after: { status: finalStatus },
-    meta: { stripeAction, requestedStatus: status },
-  });
+  if (
+    typeof existing.sponsorId === "number" &&
+    existing.registrationSource !== "sponsor_staff" &&
+    terminalStatuses.has(finalStatus)
+  ) {
+    await releaseSponsorRedemption(existing.id, `admin_status_${finalStatus}`, redemptionOptions);
+  }
 
-  res.json({ ...formatBooking(updated), stripeAction });
+  deferred.push(() =>
+    logAdminAction({
+      type: "admin_booking_status_changed",
+      bookingId: id,
+      summary: `Booking ${existing.orderReference || `#${id}`}: ${existing.status} → ${finalStatus}`,
+      before: { status: existing.status },
+      after: { status: finalStatus },
+      meta: { stripeAction, requestedStatus: status },
+    }),
+  );
+
+  return { ...formatBooking(updated), stripeAction };
+}
+
+router.patch("/admin/registrations/:id/status", adminAuth, async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ error: "Invalid booking ID" });
+    return;
+  }
+  const deferred: Array<() => Promise<unknown>> = [];
+  try {
+    const body = await withPaymentOperation(id, (ops) =>
+      updateAdminBookingStatus(req, res, ops, deferred),
+    );
+    for (const send of deferred)
+      await send().catch((err) =>
+        logger.error({ err, bookingId: id }, "Admin status notification needs retry"),
+      );
+    if (body) res.json(body);
+  } catch (err) {
+    if (!(err instanceof PaymentOperationError)) throw err;
+    res.status(err.status).json({ error: err.message, stripeAction: "failed" });
+  }
 });
 
 router.delete("/admin/registrations", adminAuth, async (req, res): Promise<void> => {
@@ -1413,6 +1605,10 @@ router.post("/admin/notification-emails", adminAuth, async (req, res): Promise<v
     notifyIncomplete,
     notifyCheckoutExpired,
     notifyBillingEdit,
+    notifySponsorAdmin,
+    notifySponsorPasses,
+    notifySponsorContent,
+    notifySponsorDeadlines,
   } = req.body;
   if (!email || typeof email !== "string" || !email.includes("@")) {
     res.status(400).json({ error: "A valid email address is required" });
@@ -1428,6 +1624,10 @@ router.post("/admin/notification-emails", adminAuth, async (req, res): Promise<v
         notifyIncomplete: notifyIncomplete !== false,
         notifyCheckoutExpired: notifyCheckoutExpired === true,
         notifyBillingEdit: notifyBillingEdit !== false,
+        notifySponsorAdmin: notifySponsorAdmin !== false,
+        notifySponsorPasses: notifySponsorPasses !== false,
+        notifySponsorContent: notifySponsorContent !== false,
+        notifySponsorDeadlines: notifySponsorDeadlines !== false,
       })
       .returning();
     await logAdminAction({
@@ -1440,6 +1640,10 @@ router.post("/admin/notification-emails", adminAuth, async (req, res): Promise<v
         notifyIncomplete: inserted.notifyIncomplete,
         notifyCheckoutExpired: inserted.notifyCheckoutExpired,
         notifyBillingEdit: inserted.notifyBillingEdit,
+        notifySponsorAdmin: inserted.notifySponsorAdmin,
+        notifySponsorPasses: inserted.notifySponsorPasses,
+        notifySponsorContent: inserted.notifySponsorContent,
+        notifySponsorDeadlines: inserted.notifySponsorDeadlines,
       },
       meta: { notificationEmailId: inserted.id },
     });
@@ -1451,7 +1655,16 @@ router.post("/admin/notification-emails", adminAuth, async (req, res): Promise<v
 
 router.patch("/admin/notification-emails/:id", adminAuth, async (req, res): Promise<void> => {
   const id = parseInt(req.params["id"] as string, 10);
-  const { notifyComplete, notifyIncomplete, notifyCheckoutExpired, notifyBillingEdit } = req.body;
+  const {
+    notifyComplete,
+    notifyIncomplete,
+    notifyCheckoutExpired,
+    notifyBillingEdit,
+    notifySponsorAdmin,
+    notifySponsorPasses,
+    notifySponsorContent,
+    notifySponsorDeadlines,
+  } = req.body;
   const updates: Record<string, boolean> = {};
   if (typeof notifyComplete === "boolean") updates.notifyComplete = notifyComplete;
   if (typeof notifyIncomplete === "boolean") updates.notifyIncomplete = notifyIncomplete;
@@ -1459,6 +1672,12 @@ router.patch("/admin/notification-emails/:id", adminAuth, async (req, res): Prom
     updates.notifyCheckoutExpired = notifyCheckoutExpired;
   }
   if (typeof notifyBillingEdit === "boolean") updates.notifyBillingEdit = notifyBillingEdit;
+  if (typeof notifySponsorAdmin === "boolean") updates.notifySponsorAdmin = notifySponsorAdmin;
+  if (typeof notifySponsorPasses === "boolean") updates.notifySponsorPasses = notifySponsorPasses;
+  if (typeof notifySponsorContent === "boolean")
+    updates.notifySponsorContent = notifySponsorContent;
+  if (typeof notifySponsorDeadlines === "boolean")
+    updates.notifySponsorDeadlines = notifySponsorDeadlines;
   if (Object.keys(updates).length === 0) {
     res.status(400).json({ error: "Nothing to update" });
     return;
@@ -1485,6 +1704,10 @@ router.patch("/admin/notification-emails/:id", adminAuth, async (req, res): Prom
           notifyIncomplete: prev.notifyIncomplete,
           notifyCheckoutExpired: prev.notifyCheckoutExpired,
           notifyBillingEdit: prev.notifyBillingEdit,
+          notifySponsorAdmin: prev.notifySponsorAdmin,
+          notifySponsorPasses: prev.notifySponsorPasses,
+          notifySponsorContent: prev.notifySponsorContent,
+          notifySponsorDeadlines: prev.notifySponsorDeadlines,
         }
       : undefined,
     after: {
@@ -1492,6 +1715,10 @@ router.patch("/admin/notification-emails/:id", adminAuth, async (req, res): Prom
       notifyIncomplete: updated.notifyIncomplete,
       notifyCheckoutExpired: updated.notifyCheckoutExpired,
       notifyBillingEdit: updated.notifyBillingEdit,
+      notifySponsorAdmin: updated.notifySponsorAdmin,
+      notifySponsorPasses: updated.notifySponsorPasses,
+      notifySponsorContent: updated.notifySponsorContent,
+      notifySponsorDeadlines: updated.notifySponsorDeadlines,
     },
     meta: { notificationEmailId: id },
   });
@@ -1647,6 +1874,7 @@ router.get("/admin/activity", adminAuth, async (req, res): Promise<void> => {
     .from(activityLogTable)
     .leftJoin(attendeesTable, eq(activityLogTable.attendeeId, attendeesTable.id))
     .leftJoin(bookingsTable, eq(activityLogTable.bookingId, bookingsTable.id))
+    .where(notInArray(activityLogTable.type, ["_stripe_payment_attempt"]))
     .orderBy(desc(activityLogTable.createdAt))
     .limit(200);
 

@@ -10,6 +10,7 @@ import router from "./routes";
 import { getOptionalEnv, isProductionEnv } from "./lib/env";
 import { logger } from "./lib/logger";
 import { adminLoginThrottle } from "./middleware/admin-login-throttle";
+import { registerCrawlerResponses } from "./crawler-responses";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -36,9 +37,11 @@ app.use(
         scriptSrc: ["'self'", "https://js.stripe.com", "'unsafe-inline'"],
         frameSrc: ["'self'", "https://js.stripe.com"],
         connectSrc: ["'self'", "https://api.stripe.com", "https://js.stripe.com"],
-        imgSrc: ["'self'", "data:", "https://q.stripe.com"],
+        // The badge scanner reads a selected photo through a browser-local object URL.
+        imgSrc: ["'self'", "data:", "blob:", "https://q.stripe.com"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        workerSrc: ["'self'", "blob:"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
@@ -82,6 +85,7 @@ const corsOptions: cors.CorsOptions = isProduction
         "Authorization",
         "x-admin-token",
         "x-booking-session",
+        "x-sponsor-csrf",
         "stripe-signature",
       ],
     }
@@ -100,10 +104,13 @@ app.use(
     logger,
     serializers: {
       req(req) {
+        const pathname = req.url?.split("?")[0] ?? "";
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: pathname.startsWith("/api/sponsor/access/")
+            ? "/api/sponsor/access/[redacted]"
+            : pathname,
         };
       },
       res(res) {
@@ -124,7 +131,8 @@ const generalApiLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many requests, please try again later." },
-  skip: (_req) => !isProduction,
+  skip: (req) =>
+    !isProduction || req.path.startsWith("/scanner/") || req.path.startsWith("/sponsor/scanner/"),
 });
 
 const bookingCreationLimiter = rateLimit({
@@ -179,6 +187,13 @@ app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 // API routes
 // ---------------------------------------------------------------------------
 app.use("/api", router);
+
+// ---------------------------------------------------------------------------
+// Crawler responses
+// ---------------------------------------------------------------------------
+// These exact routes must be handled before the SPA fallback below. Otherwise
+// missing crawler files would receive the checkout application's index.html.
+registerCrawlerResponses(app);
 
 // ---------------------------------------------------------------------------
 // Static frontend (production only)

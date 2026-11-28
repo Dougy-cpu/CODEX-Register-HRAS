@@ -15,7 +15,11 @@ async function buildAll() {
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({
-    entryPoints: [path.resolve(artifactDir, "src/index.ts")],
+    entryPoints: {
+      index: path.resolve(artifactDir, "src/index.ts"),
+      "sponsor-deadlines": path.resolve(artifactDir, "src/jobs/sponsor-deadlines.ts"),
+      "email-templates": path.resolve(artifactDir, "src/jobs/approved-email-templates.ts"),
+    },
     platform: "node",
     bundle: true,
     format: "esm",
@@ -123,9 +127,8 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
   // Copy static assets (PDFs, images, etc.) to the dist directory
   const srcAssets = path.resolve(artifactDir, "src/assets");
   const distAssets = path.resolve(distDir, "assets");
-  await cp(srcAssets, distAssets, { recursive: true }).catch(() => {
-    // No assets directory — that's fine
-  });
+  // Receipt fonts and logos are required at runtime. A missing asset must fail the build.
+  await cp(srcAssets, distAssets, { recursive: true });
 }
 
 buildAll().catch((err) => {

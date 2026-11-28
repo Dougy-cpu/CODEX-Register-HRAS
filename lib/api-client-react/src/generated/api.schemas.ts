@@ -18,6 +18,730 @@ export interface SuccessResponse {
   message?: string;
 }
 
+export type SponsorStatus = (typeof SponsorStatus)[keyof typeof SponsorStatus];
+
+export const SponsorStatus = {
+  draft: "draft",
+  confirmed: "confirmed",
+  paused: "paused",
+  completed: "completed",
+  cancelled: "cancelled",
+} as const;
+
+export type SponsorAssetCategory = (typeof SponsorAssetCategory)[keyof typeof SponsorAssetCategory];
+
+export const SponsorAssetCategory = {
+  logo: "logo",
+  headshot: "headshot",
+  slides: "slides",
+  session_material: "session_material",
+  logistics: "logistics",
+  other: "other",
+} as const;
+
+export type SponsorContactRole = (typeof SponsorContactRole)[keyof typeof SponsorContactRole];
+
+export const SponsorContactRole = {
+  primary: "primary",
+  onsite: "onsite",
+  marketing: "marketing",
+  other: "other",
+} as const;
+
+export interface SponsorContact {
+  id?: number;
+  role: SponsorContactRole;
+  firstName: string;
+  lastName: string;
+  jobTitle?: string | null;
+  email: string;
+  phone?: string | null;
+  isPrimary: boolean;
+}
+
+export interface SponsorOnsiteContactInput {
+  /** @minimum 1 */
+  id?: number;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  firstName: string;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  lastName: string;
+  /** @maxLength 200 */
+  jobTitle?: string;
+  /** @maxLength 254 */
+  email: string;
+  /**
+   * @minLength 3
+   * @maxLength 50
+   */
+  phone: string;
+}
+
+export type SponsorTaskStatus = (typeof SponsorTaskStatus)[keyof typeof SponsorTaskStatus];
+
+export const SponsorTaskStatus = {
+  todo: "todo",
+  submitted: "submitted",
+  completed: "completed",
+  overdue: "overdue",
+  not_required: "not_required",
+} as const;
+
+export interface SponsorTask {
+  id: number;
+  taskKey: string;
+  label: string;
+  required: boolean;
+  dueAt?: string | null;
+  status: SponsorTaskStatus;
+  completedAt?: string | null;
+}
+
+/**
+ * Privacy-redacted usage; contact and financial fields are intentionally absent.
+ */
+export interface SponsorUsagePerson {
+  bookingId: number;
+  firstName: string;
+  lastName: string;
+  company: string;
+  jobTitle: string;
+  registeredAt: string;
+}
+
+export type SponsorCodeKind = (typeof SponsorCodeKind)[keyof typeof SponsorCodeKind];
+
+export const SponsorCodeKind = {
+  vip: "vip",
+  public: "public",
+} as const;
+
+export interface SponsorCode {
+  kind: SponsorCodeKind;
+  code: string;
+  active: boolean;
+  workforceUrl: string;
+  allocation?: number | null;
+  used: number;
+  remaining?: number | null;
+  maxPerBooking?: number | null;
+  discountPercent?: number | null;
+  redemptions: SponsorUsagePerson[];
+}
+
+export interface SponsorStaff {
+  bookingId: number;
+  attendeeId: number;
+  firstName: string;
+  lastName: string;
+  jobTitle: string;
+  company: string;
+  workEmail: string;
+  phone?: string | null;
+  dietaryAccessibility?: string | null;
+  communitySocialAttending?: boolean | null;
+  communitySocialDietary?: string | null;
+  marketingConsent: boolean;
+  status: string;
+  registeredAt: string;
+}
+
+export interface SponsorStaffInput {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  firstName: string;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  lastName: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  jobTitle: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  company: string;
+  workEmail: string;
+  /** @maxLength 100 */
+  phone?: string | null;
+  /** @maxLength 2000 */
+  dietaryAccessibility?: string | null;
+  communitySocialAttending?: boolean | null;
+  /** @maxLength 2000 */
+  communitySocialDietary?: string | null;
+  marketingConsent?: boolean;
+}
+
+export interface SponsorPresenter {
+  id?: number;
+  name: string;
+  jobTitle: string;
+  company: string;
+  biography?: string | null;
+  displayOrder?: number;
+}
+
+export type SponsorSessionType = (typeof SponsorSessionType)[keyof typeof SponsorSessionType];
+
+export const SponsorSessionType = {
+  quickfire: "quickfire",
+  keynote: "keynote",
+  other: "other",
+} as const;
+
+export type SponsorSessionStatus = (typeof SponsorSessionStatus)[keyof typeof SponsorSessionStatus];
+
+export const SponsorSessionStatus = {
+  draft: "draft",
+  submitted: "submitted",
+  changes_requested: "changes_requested",
+  approved: "approved",
+  exported: "exported",
+} as const;
+
+export type SponsorSessionRevisionsItem = {
+  revision: number;
+  actor: string;
+  createdAt: string;
+};
+
+export interface SponsorSession {
+  id: number;
+  type: SponsorSessionType;
+  entitlementLabel: string;
+  title?: string | null;
+  description?: string | null;
+  /** @maxItems 3 */
+  takeaways: string[];
+  status: SponsorSessionStatus;
+  feedback?: string | null;
+  headshotRequired: boolean;
+  takeawaysRequired: boolean;
+  slidesRequired: boolean;
+  currentRevision: number;
+  exportedRevision?: number | null;
+  exportOutdated: boolean;
+  presenters: SponsorPresenter[];
+  revisions: SponsorSessionRevisionsItem[];
+}
+
+export type SponsorSessionEntitlementInputType =
+  (typeof SponsorSessionEntitlementInputType)[keyof typeof SponsorSessionEntitlementInputType];
+
+export const SponsorSessionEntitlementInputType = {
+  quickfire: "quickfire",
+  keynote: "keynote",
+  other: "other",
+} as const;
+
+export interface SponsorSessionEntitlementInput {
+  type: SponsorSessionEntitlementInputType;
+  /**
+   * @minLength 1
+   * @maxLength 250
+   */
+  entitlementLabel: string;
+  headshotRequired?: boolean;
+  takeawaysRequired?: boolean;
+  slidesRequired?: boolean;
+}
+
+export interface SponsorSessionInput {
+  /**
+   * Reject stale edits without replacing a newer revision.
+   * @minimum 0
+   */
+  expectedRevision?: number;
+  /** @maxLength 250 */
+  title?: string;
+  /** @maxLength 1500 */
+  description?: string;
+  /** @maxItems 3 */
+  takeaways?: string[];
+  /** @minItems 1 */
+  presenters?: SponsorPresenter[];
+}
+
+export type SponsorAssetStatus = (typeof SponsorAssetStatus)[keyof typeof SponsorAssetStatus];
+
+export const SponsorAssetStatus = {
+  active: "active",
+  archived: "archived",
+  missing: "missing",
+} as const;
+
+export interface SponsorAsset {
+  id: string;
+  sponsorId: number;
+  sponsorCompany?: string | null;
+  sessionId?: number | null;
+  presenterId?: number | null;
+  category: SponsorAssetCategory;
+  originalName: string;
+  mimeType: string;
+  byteSize: number;
+  checksumSha256: string;
+  version: number;
+  status: SponsorAssetStatus;
+  uploaderType: string;
+  uploaderLabel?: string | null;
+  createdAt: string;
+  previewAvailable: boolean;
+}
+
+export interface SponsorAssetUpload {
+  file: Blob;
+  category: SponsorAssetCategory;
+  sessionId?: number | null;
+  presenterId?: number | null;
+}
+
+export interface SponsorDocument {
+  id: number;
+  assetId: string;
+  title: string;
+  required: boolean;
+  acknowledgementVersion: number;
+  acknowledged: boolean;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+}
+
+export interface SponsorSummary {
+  id: number;
+  company: string;
+  packageLabel: string;
+  status: SponsorStatus;
+  confirmationDate?: string | null;
+  vipAllocation: number;
+  vipUsed: number;
+  staffAllocation: number;
+  staffUsed: number;
+  progressCompleted: number;
+  progressTotal: number;
+  needsAttention: number;
+  updatedAt: string;
+}
+
+export interface SponsorUpsert {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  company: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  packageLabel: string;
+  status?: SponsorStatus;
+  confirmationDate?: string | null;
+  /** @maxLength 10000 */
+  notes?: string | null;
+  /** @minimum 0 */
+  vipAllocation: number;
+  /** @minimum 1 */
+  vipMaxPerBooking: number;
+  /** @minimum 0 */
+  staffAllocation: number;
+  /** @pattern ^[A-Z0-9]+$ */
+  vipCode?: string;
+  /** @pattern ^[A-Z0-9]+$ */
+  publicCode?: string;
+  contacts?: SponsorContact[];
+  tasks?: SponsorTask[];
+  /** Every contracted sponsor session slot, including repeated or mixed types. */
+  sessions?: SponsorSessionEntitlementInput[];
+}
+
+export type SponsorWorkspaceAdminActivityItem = { [key: string]: unknown };
+
+export type SponsorPassRequestStatus =
+  (typeof SponsorPassRequestStatus)[keyof typeof SponsorPassRequestStatus];
+
+export const SponsorPassRequestStatus = {
+  open: "open",
+  resolved: "resolved",
+  declined: "declined",
+} as const;
+
+export interface SponsorPassRequest {
+  id: number;
+  /** @minimum 0 */
+  requestedVip: number;
+  /** @minimum 0 */
+  requestedStaff: number;
+  message?: string | null;
+  status: SponsorPassRequestStatus;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export type SponsorWorkspaceAdmin = SponsorSummary & {
+  notes?: string | null;
+  accessUrl?: string | null;
+  welcomeEmailSentAt?: string | null;
+  deliveryFailureCount?: number;
+  passRequests?: SponsorPassRequest[];
+  contacts: SponsorContact[];
+  codes: SponsorCode[];
+  staff: SponsorStaff[];
+  tasks: SponsorTask[];
+  sessions: SponsorSession[];
+  assets: SponsorAsset[];
+  documents: SponsorDocument[];
+  activity: SponsorWorkspaceAdminActivityItem[];
+};
+
+export type SponsorWorkspacePublicInvitationCopy = {
+  vip: string;
+  public: string;
+};
+
+/**
+ * Sponsor-facing projection. Guest emails, phones, payments and revenue are never included.
+ */
+export interface SponsorWorkspacePublic {
+  sponsor: SponsorSummary;
+  passRequests?: SponsorPassRequest[];
+  contacts: SponsorContact[];
+  codes: SponsorCode[];
+  staff: SponsorStaff[];
+  tasks: SponsorTask[];
+  sessions: SponsorSession[];
+  assets: SponsorAsset[];
+  documents: SponsorDocument[];
+  invitationCopy: SponsorWorkspacePublicInvitationCopy;
+}
+
+export interface ScannerMember {
+  id: string;
+  name: string;
+}
+
+export interface ScannerRepCredential {
+  id: string;
+  operatorName: string;
+  sponsorId: number;
+  sponsorCompany: string;
+  token: string;
+}
+
+export type ScannerRepGrant = ScannerRepCredential & {
+  pin: string;
+};
+
+export type ScannerReportCompaniesItemRepsItem = {
+  id: string;
+  name: string;
+  scans: number;
+};
+
+export type ScannerReportCompaniesItem = {
+  sponsorId: number;
+  sponsorCompany: string;
+  scans: number;
+  people: number;
+  reps: ScannerReportCompaniesItemRepsItem[];
+};
+
+export interface ScannerReport {
+  asOf: string;
+  companies: ScannerReportCompaniesItem[];
+}
+
+export interface ScannerActivation {
+  id: string;
+  /** Returned only on activation; store in device IndexedDB. */
+  token: string;
+  operatorName: string;
+  sponsorId: number;
+  sponsorCompany: string;
+  /** @pattern ^[0-9A-F]{12}$ */
+  testQrValue: string;
+}
+
+export interface ScannerWindow {
+  eventStartAt: string | null;
+  eventEndAt: string | null;
+  scanClosesAt: string | null;
+  scanningOpen: boolean;
+}
+
+export interface ScannerDeviceState {
+  id: string;
+  operatorName: string;
+  sponsorId: number;
+  sponsorCompany: string;
+  packVersion?: string | null;
+  currentPackVersion: string;
+  cameraTested: boolean;
+  qrTested: boolean;
+  storageTested: boolean;
+  offlineTested: boolean;
+  syncTested: boolean;
+  ready: boolean;
+  outOfDate: boolean;
+  lastSyncedAt?: string | null;
+}
+
+export interface ScannerBootstrap {
+  companyKey?: string;
+  device: ScannerDeviceState;
+  scannerWindow: ScannerWindow;
+  /** @pattern ^[0-9A-F]{12}$ */
+  testQrValue: string;
+}
+
+export interface ScannerEncryptedRecord {
+  /** One-way lookup derived from the QR value and this pack. */
+  lookup: string;
+  /** @minimum 1 */
+  badgeVersion: number;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface ScannerOfflinePack {
+  format: 1;
+  version: string;
+  generatedAt: string;
+  refreshAfter: string;
+  expiresAt: string | null;
+  /** Non-secret per-pack context used with a scanned QR value to locate and decrypt one record. */
+  keyContext: string;
+  records: ScannerEncryptedRecord[];
+}
+
+export interface ScannerReadinessInput {
+  packVersion?: string;
+  cameraTested?: boolean;
+  qrTested?: boolean;
+  storageTested?: boolean;
+  offlineTested?: boolean;
+  syncTested?: boolean;
+}
+
+export type ScannerSyncScanSource =
+  (typeof ScannerSyncScanSource)[keyof typeof ScannerSyncScanSource];
+
+export const ScannerSyncScanSource = {
+  camera: "camera",
+  image: "image",
+  manual: "manual",
+} as const;
+
+export interface ScannerSyncScan {
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  id: string;
+  /** @pattern ^[0-9A-F]{12}$ */
+  code: string;
+  source: ScannerSyncScanSource;
+  capturedAt: string;
+}
+
+export interface ScannerSyncAnnotation {
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  id: string;
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  scanId: string;
+  /** @maxLength 4000 */
+  note?: string | null;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating?: number | null;
+  createdAt: string;
+}
+
+export interface ScannerSyncRequest {
+  /** @maxItems 100 */
+  scans: ScannerSyncScan[];
+  /** @maxItems 100 */
+  annotations: ScannerSyncAnnotation[];
+}
+
+export type ScannerSyncItemResultStatus =
+  (typeof ScannerSyncItemResultStatus)[keyof typeof ScannerSyncItemResultStatus];
+
+export const ScannerSyncItemResultStatus = {
+  accepted: "accepted",
+  duplicate: "duplicate",
+  rejected: "rejected",
+  deferred: "deferred",
+} as const;
+
+export interface ScannerSyncItemResult {
+  id: string;
+  status: ScannerSyncItemResultStatus;
+  reason?: string;
+}
+
+export type SponsorLeadScanSource =
+  (typeof SponsorLeadScanSource)[keyof typeof SponsorLeadScanSource];
+
+export const SponsorLeadScanSource = {
+  camera: "camera",
+  image: "image",
+  manual: "manual",
+} as const;
+
+export interface SponsorLeadScan {
+  id: string;
+  operatorId?: string;
+  operatorName: string;
+  source: SponsorLeadScanSource;
+  capturedAt: string;
+}
+
+export interface SponsorLeadNote {
+  id: string;
+  operatorId?: string | null;
+  operatorName: string;
+  note: string | null;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating: number | null;
+  createdAt: string;
+}
+
+export interface SponsorLead {
+  id: string;
+  sponsorId: number;
+  sponsorCompany: string;
+  attendeeId: number;
+  firstName: string;
+  lastName: string;
+  name: string;
+  jobTitle: string;
+  company: string;
+  workEmail: string;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating?: number | null;
+  /** @minimum 1 */
+  scanCount: number;
+  firstScannedAt?: string | null;
+  lastScannedAt?: string | null;
+  scans: SponsorLeadScan[];
+  notes: SponsorLeadNote[];
+}
+
+export interface ScannerSyncResponse {
+  scans: ScannerSyncItemResult[];
+  annotations: ScannerSyncItemResult[];
+  syncedAt: string;
+  leads?: SponsorLead[];
+}
+
+export interface ScannerLookupAttendee {
+  attendeeId: number;
+  name: string;
+  firstName: string;
+  lastName: string;
+  jobTitle: string;
+  company: string;
+  workEmail: string;
+}
+
+export interface LeadAnnotationInput {
+  /**
+   * @minLength 2
+   * @maxLength 200
+   */
+  operatorName: string;
+  /** @maxLength 4000 */
+  note?: string | null;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating?: number | null;
+}
+
+export type LeadScannerDeviceStatus =
+  (typeof LeadScannerDeviceStatus)[keyof typeof LeadScannerDeviceStatus];
+
+export const LeadScannerDeviceStatus = {
+  ready: "ready",
+  out_of_date: "out_of_date",
+  not_tested: "not_tested",
+  revoked: "revoked",
+} as const;
+
+export interface LeadScannerDevice {
+  id: string;
+  sponsorId: number;
+  sponsorCompany: string;
+  operatorName: string;
+  status: LeadScannerDeviceStatus;
+  packVersion?: string | null;
+  activatedAt: string;
+  lastSeenAt: string;
+  lastSyncedAt?: string | null;
+  revokedAt?: string | null;
+}
+
+export interface LeadScannerAdminOverview {
+  leadCount: number;
+  deviceCount: number;
+  badgeCount: number;
+  currentPackVersion: string;
+  /** @pattern ^[0-9A-F]{12}$ */
+  testQrValue: string;
+  scannerWindow: ScannerWindow;
+  devices: LeadScannerDevice[];
+}
+
+export interface LeadScannerAttendee {
+  attendeeId: number;
+  firstName: string;
+  lastName: string;
+  name: string;
+  jobTitle: string;
+  company: string;
+  workEmail: string;
+  isTbc: boolean;
+  bookingStatus: string;
+  leadSharingExcluded: boolean;
+  leadSharingNoticeAt?: string | null;
+  badgeVersion?: number | null;
+  badgeActive: boolean;
+}
+
+export interface EmailPreview {
+  to: string[];
+  subject: string;
+  html: string;
+  previewHash: string;
+}
+
 export type BookingStatus = (typeof BookingStatus)[keyof typeof BookingStatus];
 
 export const BookingStatus = {
@@ -57,6 +781,15 @@ export const BookingPaymentMethod = {
   invoice: "invoice",
 } as const;
 
+export type BookingRegistrationSource =
+  (typeof BookingRegistrationSource)[keyof typeof BookingRegistrationSource];
+
+export const BookingRegistrationSource = {
+  checkout: "checkout",
+  manual: "manual",
+  sponsor_staff: "sponsor_staff",
+} as const;
+
 export type BookingInvoiceBadgeStatus =
   (typeof BookingInvoiceBadgeStatus)[keyof typeof BookingInvoiceBadgeStatus];
 
@@ -87,6 +820,9 @@ export interface Booking {
   /** @nullable */
   paymentMethod?: BookingPaymentMethod;
   manualEntry: boolean;
+  registrationSource?: BookingRegistrationSource;
+  /** @nullable */
+  sponsorId?: number | null;
   /** @nullable */
   stripeSessionId?: string | null;
   /** @nullable */
@@ -162,6 +898,9 @@ export interface Attendee {
   gdprConsent: boolean;
   /** @nullable */
   gdprConsentAt?: string | null;
+  leadSharingExcluded: boolean;
+  /** @nullable */
+  leadSharingNoticeAt?: string | null;
   /** @nullable */
   dietaryAccessibility?: string | null;
   seatIndex?: number;
@@ -645,6 +1384,9 @@ export const EmailLogType = {
   welcome: "welcome",
   invoice: "invoice",
   community_social: "community_social",
+  sponsor_welcome: "sponsor_welcome",
+  sponsor_staff: "sponsor_staff",
+  sponsor_internal: "sponsor_internal",
   test: "test",
 } as const;
 
@@ -660,6 +1402,8 @@ export interface EmailLog {
   id: number;
   /** @nullable */
   bookingId?: number | null;
+  /** @nullable */
+  sponsorId?: number | null;
   recipient: string;
   type: EmailLogType;
   status: EmailLogStatus;
@@ -753,6 +1497,15 @@ export const AdminRegistrationStatusUpdateResultStripeAction = {
   failed: "failed",
 } as const;
 
+export type RegistrationSummaryRegistrationSource =
+  (typeof RegistrationSummaryRegistrationSource)[keyof typeof RegistrationSummaryRegistrationSource];
+
+export const RegistrationSummaryRegistrationSource = {
+  checkout: "checkout",
+  manual: "manual",
+  sponsor_staff: "sponsor_staff",
+} as const;
+
 export type RegistrationSummaryInvoiceBadgeStatus =
   (typeof RegistrationSummaryInvoiceBadgeStatus)[keyof typeof RegistrationSummaryInvoiceBadgeStatus];
 
@@ -776,6 +1529,9 @@ export interface RegistrationSummary {
   /** @nullable */
   paymentMethod?: string | null;
   manualEntry: boolean;
+  registrationSource?: RegistrationSummaryRegistrationSource;
+  /** @nullable */
+  sponsorId?: number | null;
   /** @nullable */
   leadName?: string | null;
   /** @nullable */
@@ -1035,6 +1791,7 @@ export type AdminStatsPaymentMethodCounts = {
 export interface AdminStats {
   totalRegistrations: number;
   completedRegistrations: number;
+  sponsorStaffCount: number;
   partialRegistrations: number;
   totalRevenue: number;
   totalVat: number;
@@ -1130,4 +1887,282 @@ export type UpdateRegistrationStatus502 = ErrorResponse & {
 
 export type ExportRegistrationsParams = {
   status?: string;
+};
+
+export type ListSponsorsParams = {
+  status?: SponsorStatus;
+  search?: string;
+};
+
+export type ListSponsors200 = {
+  sponsors: SponsorSummary[];
+};
+
+export type RotateSponsorAccess200 = {
+  accessUrl: string;
+};
+
+export type SendSponsorWelcomeBody = {
+  /** Hash returned by the preview endpoint */
+  expectedPreviewHash: string;
+};
+
+export type SendSponsorWelcome200 = {
+  sent: boolean;
+};
+
+export type UpdateAdminSponsorTaskBody = {
+  status: SponsorTaskStatus;
+};
+
+export type ReviewSponsorSessionBodyStatus =
+  (typeof ReviewSponsorSessionBodyStatus)[keyof typeof ReviewSponsorSessionBodyStatus];
+
+export const ReviewSponsorSessionBodyStatus = {
+  changes_requested: "changes_requested",
+  approved: "approved",
+} as const;
+
+export type ReviewSponsorSessionBody = {
+  status: ReviewSponsorSessionBodyStatus;
+  /** @minimum 0 */
+  expectedRevision?: number;
+  feedback?: string | null;
+};
+
+export type ListSponsorAssetsParams = {
+  category?: SponsorAssetCategory;
+  status?: ListSponsorAssetsStatus;
+};
+
+export type ListSponsorAssetsStatus =
+  (typeof ListSponsorAssetsStatus)[keyof typeof ListSponsorAssetsStatus];
+
+export const ListSponsorAssetsStatus = {
+  active: "active",
+  archived: "archived",
+  missing: "missing",
+} as const;
+
+export type ListSponsorAssets200 = {
+  assets: SponsorAsset[];
+};
+
+export type UpdateSponsorAssetStatusBodyStatus =
+  (typeof UpdateSponsorAssetStatusBodyStatus)[keyof typeof UpdateSponsorAssetStatusBodyStatus];
+
+export const UpdateSponsorAssetStatusBodyStatus = {
+  active: "active",
+  archived: "archived",
+} as const;
+
+export type UpdateSponsorAssetStatusBody = {
+  status: UpdateSponsorAssetStatusBodyStatus;
+};
+
+export type ReplaceSponsorAssetBody = {
+  file: Blob;
+};
+
+export type AdminDownloadSponsorAssetParams = {
+  preview?: boolean;
+};
+
+export type DownloadSponsorAssetSelectionBody = {
+  /** @minItems 1 */
+  assetIds: string[];
+};
+
+export type ListAdminSponsorAssetLibraryParams = {
+  sponsorId?: number;
+  category?: SponsorAssetCategory;
+  status?: ListAdminSponsorAssetLibraryStatus;
+  search?: string;
+  from?: string;
+  to?: string;
+};
+
+export type ListAdminSponsorAssetLibraryStatus =
+  (typeof ListAdminSponsorAssetLibraryStatus)[keyof typeof ListAdminSponsorAssetLibraryStatus];
+
+export const ListAdminSponsorAssetLibraryStatus = {
+  active: "active",
+  archived: "archived",
+  missing: "missing",
+} as const;
+
+export type ListAdminSponsorAssetLibrary200 = {
+  assets: SponsorAsset[];
+};
+
+export type PlanAllSponsorBackupBody = {
+  /** @minimum 10485760 */
+  maxBytesPerZip?: number;
+};
+
+export type PlanAllSponsorBackup200BatchesItem = {
+  sponsorIds: number[];
+  byteSize: number;
+};
+
+export type PlanAllSponsorBackup200 = {
+  batches: PlanAllSponsorBackup200BatchesItem[];
+};
+
+export type DownloadAllSponsorBackupBatchBody = {
+  /** @minItems 1 */
+  assetIds: string[];
+};
+
+export type RequestMoreSponsorPassesBody = {
+  /** @minimum 0 */
+  requestedVip: number;
+  /** @minimum 0 */
+  requestedStaff: number;
+  /** @maxLength 2000 */
+  message?: string;
+};
+
+export type ReplaceSponsorWorkspaceAssetBody = {
+  file: Blob;
+};
+
+export type AcknowledgeSponsorDocumentBody = {
+  /**
+   * @minLength 2
+   * @maxLength 200
+   */
+  acknowledgedBy: string;
+};
+
+export type GetSponsorScannerTeam200 = {
+  companyKey: string;
+  staff: ScannerMember[];
+};
+
+export type ShareRegisteredScannerBody = {
+  renew?: boolean;
+};
+
+export type GetScannerRosterBody = {
+  companyKey: string;
+};
+
+export type GetScannerRoster200 = {
+  sponsorId: number;
+  sponsorCompany: string;
+  staff: ScannerMember[];
+};
+
+export type AuthoriseScannerRepBody = {
+  companyKey: string;
+  repId: string;
+  /** @pattern ^[0-9]{8}$ */
+  pin: string;
+};
+
+export type RecoverSponsorScannerBody = {
+  /**
+   * @minLength 40
+   * @maxLength 200
+   */
+  token: string;
+};
+
+export type LookupScannerBadgeBody = {
+  /** @pattern ^[0-9A-F]{12}$ */
+  code: string;
+};
+
+export type ListScannerLeads200 = {
+  leads: SponsorLead[];
+};
+
+export type ResolveSponsorPassRequestBodyDecision =
+  (typeof ResolveSponsorPassRequestBodyDecision)[keyof typeof ResolveSponsorPassRequestBodyDecision];
+
+export const ResolveSponsorPassRequestBodyDecision = {
+  approved: "approved",
+  declined: "declined",
+} as const;
+
+export type ResolveSponsorPassRequestBody = {
+  decision: ResolveSponsorPassRequestBodyDecision;
+};
+
+export type GetSponsorAttention200ItemsItem = {
+  sponsorId: number;
+  company: string;
+  label: string;
+  section: string;
+};
+
+export type GetSponsorAttention200 = {
+  items: GetSponsorAttention200ItemsItem[];
+};
+
+export type ActivateSponsorScannerDeviceBody = {
+  /**
+   * @minLength 2
+   * @maxLength 200
+   */
+  operatorName: string;
+};
+
+export type ListSponsorLeads200 = {
+  leads: SponsorLead[];
+  report: ScannerReport;
+};
+
+export type ExportSponsorLeadsParams = {
+  format?: ExportSponsorLeadsFormat;
+};
+
+export type ExportSponsorLeadsFormat =
+  (typeof ExportSponsorLeadsFormat)[keyof typeof ExportSponsorLeadsFormat];
+
+export const ExportSponsorLeadsFormat = {
+  csv: "csv",
+  xlsx: "xlsx",
+} as const;
+
+export type UpdateScannerReadiness200 = {
+  success: boolean;
+  currentPackVersion: string;
+};
+
+export type ListAdminSponsorLeadsParams = {
+  sponsorId?: number;
+};
+
+export type ListAdminSponsorLeads200 = {
+  leads: SponsorLead[];
+  report: ScannerReport;
+};
+
+export type ExportAdminSponsorLeadsParams = {
+  sponsorId: number;
+  format?: ExportAdminSponsorLeadsFormat;
+};
+
+export type ExportAdminSponsorLeadsFormat =
+  (typeof ExportAdminSponsorLeadsFormat)[keyof typeof ExportAdminSponsorLeadsFormat];
+
+export const ExportAdminSponsorLeadsFormat = {
+  csv: "csv",
+  xlsx: "xlsx",
+} as const;
+
+export type RevokeSponsorScannerDeviceBody = {
+  /** @maxLength 500 */
+  reason?: string;
+};
+
+export type ListLeadScannerAttendees200 = {
+  attendees: LeadScannerAttendee[];
+};
+
+export type UpdateAttendeeLeadSharingBody = {
+  excluded?: boolean;
+  noticeConfirmed?: boolean;
 };

@@ -1,7 +1,15 @@
+import { registrationCommunity } from "../lib/registration-community";
+import { emailBrowserPreview, isApprovedEmailDesign } from "../lib/approved-email-design";
+import { renderApprovedEmailSample } from "../lib/approved-email-sample";
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { emailTemplatesTable, emailLogsTable, eventSettingsTable } from "@workspace/db";
+import {
+  bookingsTable,
+  emailTemplatesTable,
+  emailLogsTable,
+  eventSettingsTable,
+} from "@workspace/db";
 import {
   getEventSettings,
   DEFAULT_INVOICE_HELP_CONTENT,
@@ -531,10 +539,23 @@ router.post("/email-templates/:type/test-send", adminAuth, async (req, res): Pro
     subject = subject.replaceAll(key, val);
   }
 
-  const html = wrap(personalised, settings);
+  const designed =
+    (type === "welcome" || type === "confirmation") && isApprovedEmailDesign(template.htmlBody)
+      ? renderApprovedEmailSample({
+          type,
+          template,
+          settings,
+          toName,
+          toEmail,
+          calendarHtml: vars["{{calendarLinks}}"],
+        })
+      : null;
+  const html =
+    designed?.html ??
+    wrap(personalised + registrationCommunity(type, undefined, settings.eventDate), settings);
   await sendMail({
     to: toEmail,
-    subject: `[TEST] ${subject}`,
+    subject: `[TEST] ${designed?.subject ?? subject}`,
     html,
     fromName: settings.fromName,
     fromEmail: settings.fromEmail,
@@ -583,8 +604,20 @@ router.post("/email-templates/:type/preview", adminAuth, async (req, res): Promi
     renderedSubject = renderedSubject.replaceAll(key, val);
   }
 
-  const html = wrap(personalised, settings);
-  res.json({ subject: renderedSubject, html });
+  const designed =
+    (type === "welcome" || type === "confirmation") && isApprovedEmailDesign(String(htmlBody))
+      ? renderApprovedEmailSample({
+          type,
+          template: { subject: String(subject), htmlBody: String(htmlBody) },
+          settings,
+          toName,
+          calendarHtml: vars["{{calendarLinks}}"],
+        })
+      : null;
+  const html =
+    designed?.html ??
+    wrap(personalised + registrationCommunity(type, undefined, settings.eventDate), settings);
+  res.json({ subject: designed?.subject ?? renderedSubject, html: emailBrowserPreview(html) });
 });
 
 // ─── Email Logs ───────────────────────────────────────────────────────────────
@@ -614,6 +647,22 @@ router.get("/admin/email-logs", adminAuth, async (req, res): Promise<void> => {
 router.post("/admin/email-logs/:bookingId/resend", adminAuth, async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.bookingId) ? req.params.bookingId[0] : req.params.bookingId;
   const bookingId = parseInt(raw, 10);
+
+  const [booking] = await db
+    .select({ registrationSource: bookingsTable.registrationSource })
+    .from(bookingsTable)
+    .where(eq(bookingsTable.id, bookingId));
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+  if (booking.registrationSource === "sponsor_staff") {
+    res.status(409).json({
+      error:
+        "Sponsor staff receive a sponsor welcome without a receipt. Use Redeliver failed delivery from the registration instead.",
+    });
+    return;
+  }
 
   const { resendConfirmationAndReceipt } = await import("../lib/email");
   await resendConfirmationAndReceipt(bookingId);
