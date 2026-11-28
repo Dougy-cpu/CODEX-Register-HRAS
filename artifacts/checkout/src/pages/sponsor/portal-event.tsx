@@ -224,7 +224,7 @@ export function PortalEvent({
           />
         ))}
         {!workspace.documents.length && (
-          <p className="rounded-lg bg-blue-50 p-4 text-sm text-muted-foreground">
+          <p className="rounded-lg bg-primary/5 p-4 text-sm text-muted-foreground">
             The event team will add your documents here. There is nothing to do yet.
           </p>
         )}

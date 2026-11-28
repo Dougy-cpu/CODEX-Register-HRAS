@@ -26,7 +26,7 @@ export function PhoneScannerLink({ url }: { url: string }) {
         Copy this link and paste it into your phone browser.
       </p>
       <p
-        className="select-all break-all rounded-lg border border-blue-200 bg-white p-4 text-base font-semibold text-primary"
+        className="select-all break-all rounded-lg border border-primary/20 bg-white p-4 text-base font-semibold text-primary"
         tabIndex={0}
         aria-label="Phone scanner URL"
       >

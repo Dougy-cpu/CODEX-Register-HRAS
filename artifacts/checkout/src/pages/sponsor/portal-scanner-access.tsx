@@ -97,7 +97,7 @@ export function PortalScannerAccess({ staff }: { staff: SponsorStaff[] }) {
         )}
         {team && (
           <>
-            <div className="rounded-lg bg-blue-50 p-4 space-y-2">
+            <div className="rounded-lg bg-primary/5 p-4 space-y-2">
               <h3 className="font-bold">Company scanner link</h3>
               <p className="text-sm">
                 Staff choose their name. Use their private code the first time on a new device.

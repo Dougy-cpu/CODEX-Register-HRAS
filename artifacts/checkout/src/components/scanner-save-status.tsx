@@ -30,7 +30,7 @@ export function ScannerSaveStatus({
 
   return (
     <div
-      className={`rounded-xl px-4 py-3 text-sm ${dark ? "bg-white/10 text-slate-100" : "bg-blue-50 text-slate-800"}`}
+      className={`rounded-xl px-4 py-3 text-sm ${dark ? "bg-white/10 text-slate-100" : "bg-primary/5 text-slate-800"}`}
     >
       <div className="flex items-center justify-between gap-3">
         <div role="status" aria-live="polite" className="min-w-0">

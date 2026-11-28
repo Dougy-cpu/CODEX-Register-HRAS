@@ -32,7 +32,7 @@ export function BadgeCameraView({
         {!active && (
           <div className="absolute inset-0 grid place-items-center bg-slate-950/90 p-5 text-center">
             <div className="space-y-4">
-              <Camera className="mx-auto h-10 w-10 text-blue-300" />
+              <Camera className="mx-auto h-10 w-10 text-secondary" />
               <p
                 className="text-base text-slate-200"
                 role={camera.phase === "error" ? "alert" : "status"}

@@ -19,7 +19,7 @@ export default function ScannerTestBadges() {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-950 print:bg-white">
       <style>{`@media print { @page { size: A4; margin: 10mm; } }`}</style>
-      <header className="border-b border-blue-100 bg-white print:hidden">
+      <header className="border-b border-primary/15 bg-white print:hidden">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <img src={logoUrl} alt="HR Analytics Summit" className="h-12 w-auto" />
@@ -39,7 +39,7 @@ export default function ScannerTestBadges() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-5 py-6 print:max-w-none print:p-0">
-        <Card className="border-blue-200 bg-blue-50 p-5 print:hidden">
+        <Card className="border-primary/20 bg-primary/5 p-5 print:hidden">
           <div className="space-y-5">
             <div>
               <div className="flex items-center gap-2 text-primary">
@@ -76,9 +76,9 @@ export default function ScannerTestBadges() {
           {SCANNER_TEST_BADGES.map((badge, index) => (
             <article
               key={badge.code}
-              className="break-inside-avoid overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-[0_12px_35px_rgba(231,79,62,0.08)] print:rounded-none print:shadow-none"
+              className="break-inside-avoid overflow-hidden rounded-2xl border border-primary/20 bg-white shadow-[0_12px_35px_rgba(231,79,62,0.08)] print:rounded-none print:shadow-none"
             >
-              <div className="border-b border-blue-100 bg-blue-50 px-5 py-4">
+              <div className="border-b border-primary/15 bg-primary/5 px-5 py-4">
                 <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-primary">
                   Synthetic test badge {index + 1}
                 </p>

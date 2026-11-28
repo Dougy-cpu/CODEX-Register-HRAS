@@ -426,7 +426,7 @@ function StepCard({ step, onOpen }: { step: PortalStep; onOpen: () => void }) {
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full items-center justify-between gap-4 p-5 text-left transition-colors hover:bg-blue-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+        className="flex w-full items-center justify-between gap-4 p-5 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
         <div className="min-w-0">
           <h3 className="font-semibold">{step.title}</h3>

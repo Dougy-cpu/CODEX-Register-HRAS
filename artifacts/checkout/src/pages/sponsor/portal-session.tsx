@@ -319,7 +319,7 @@ export function PortalSession({
             Complete the details and speaker photos here. Slides can follow later.
           </p>
         </div>
-        <span className="rounded-full bg-blue-50 px-3 py-2 text-sm text-primary">
+        <span className="rounded-full bg-primary/5 px-3 py-2 text-sm text-primary">
           {sessionStatusLabel(session)}
         </span>
       </div>

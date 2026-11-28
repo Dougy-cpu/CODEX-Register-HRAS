@@ -549,7 +549,7 @@ function Invitations({ workspace }: { workspace: SponsorWorkspace }) {
                   : "Share in newsletters or social posts. Applies to People & Workforce passes."}
               </p>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-lg bg-blue-50 p-3">
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-primary/5 p-3">
               <span className="break-all font-mono font-bold">{code.code}</span>
               <Button
                 size="icon"

@@ -885,7 +885,7 @@ function PhoneSponsorScanner({
           </div>
         )}
         {diagnosticsEnabled && updateWaiting && (
-          <div className="rounded-xl border border-blue-400/30 bg-blue-500/10 p-3 text-sm text-blue-100">
+          <div className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary-foreground">
             An update is ready, but this running event-day scanner will not replace itself. Reload
             only when the organiser tells you to.
           </div>
@@ -1178,9 +1178,9 @@ function ReadinessPanel({
     { label: "Reconnect and sync", pass: device?.syncTested ?? false },
   ];
   return (
-    <Card className="p-5 bg-white text-slate-950 border-blue-200">
+    <Card className="p-5 bg-white text-slate-950 border-primary/20">
       <div className="flex items-start gap-3">
-        <div className="h-10 w-10 rounded-xl bg-blue-50 grid place-items-center shrink-0">
+        <div className="h-10 w-10 rounded-xl bg-primary/5 grid place-items-center shrink-0">
           <ShieldCheck className="h-5 w-5 text-primary" />
         </div>
         <div className="flex-1">

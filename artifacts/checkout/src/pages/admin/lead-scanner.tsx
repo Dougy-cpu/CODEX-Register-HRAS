@@ -173,7 +173,7 @@ export default function AdminLeadScanner() {
         </div>
 
         {overview && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-slate-700">
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-slate-700">
             <strong>Scanner readiness-test QR:</strong>{" "}
             <code className="rounded bg-white px-2 py-1 font-mono font-bold select-all">
               {overview.testQrValue}
@@ -184,7 +184,7 @@ export default function AdminLeadScanner() {
           </div>
         )}
 
-        <Card className="border-blue-200 bg-white p-5">
+        <Card className="border-primary/20 bg-white p-5">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="max-w-3xl">
               <div className="flex items-center gap-2 text-primary">
@@ -452,7 +452,7 @@ export default function AdminLeadScanner() {
                         className={
                           attendee.leadSharingExcluded
                             ? "bg-slate-200 text-slate-700"
-                            : "bg-blue-50 text-primary"
+                            : "bg-primary/5 text-primary"
                         }
                       >
                         {attendee.leadSharingExcluded ? "Excluded" : "Included"}
