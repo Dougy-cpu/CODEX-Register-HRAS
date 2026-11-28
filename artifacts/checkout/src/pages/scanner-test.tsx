@@ -334,7 +334,10 @@ function PhoneScannerTest() {
           </div>
         )}
         {notice && (
-          <p role="status" className={scanning ? "text-sm text-primary-foreground" : "text-sm text-primary"}>
+          <p
+            role="status"
+            className={scanning ? "text-sm text-primary-foreground" : "text-sm text-primary"}
+          >
             {notice}
           </p>
         )}

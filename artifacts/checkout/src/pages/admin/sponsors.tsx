@@ -45,7 +45,7 @@ function statusClass(status: SponsorStatus) {
   if (status === "draft") return "bg-amber-100 text-amber-800";
   if (status === "paused") return "bg-orange-100 text-orange-800";
   if (status === "cancelled") return "bg-rose-100 text-rose-800";
-  return "bg-blue-100 text-blue-800";
+  return "bg-primary/10 text-foreground";
 }
 
 type CreateForm = {
@@ -751,7 +751,7 @@ export default function AdminSponsors() {
               <button
                 key={sponsor.id}
                 onClick={() => navigate(`/admin/sponsors/${sponsor.id}`)}
-                className="w-full text-left p-5 hover:bg-blue-50/50 transition-colors grid md:grid-cols-[minmax(220px,1.4fr)_1fr_1fr_1fr_auto] gap-4 items-center"
+                className="w-full text-left p-5 hover:bg-primary/5 transition-colors grid md:grid-cols-[minmax(220px,1.4fr)_1fr_1fr_1fr_auto] gap-4 items-center"
               >
                 <div className="flex items-center gap-3">
                   <div className="h-10 w-10 bg-primary/10 rounded-md flex items-center justify-center">

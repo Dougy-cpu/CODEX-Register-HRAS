@@ -758,7 +758,7 @@ export default function AdminSponsorDetail() {
                           <ExternalLink className="h-4 w-4" />
                         </Button>
                       </div>
-                      <div className="rounded-md bg-blue-50 border border-blue-100 p-3 text-sm">
+                      <div className="rounded-md bg-primary/5 border border-primary/15 p-3 text-sm">
                         {copyText}
                       </div>
                       <Button
@@ -885,7 +885,7 @@ export default function AdminSponsorDetail() {
                       <div className="flex items-center gap-2">
                         <Badge variant="outline">Contact {index + 1}</Badge>
                         {contact.isPrimary && (
-                          <Badge className="bg-blue-100 text-blue-800">Primary</Badge>
+                          <Badge className="bg-primary/10 text-foreground">Primary</Badge>
                         )}
                       </div>
                       <Button
@@ -1326,7 +1326,7 @@ export default function AdminSponsorDetail() {
                 </div>
               </div>
               {assetCategory === "logistics" && (
-                <div className="rounded-md border bg-blue-50/50 p-4 grid md:grid-cols-[1fr_auto] gap-3 items-end">
+                <div className="rounded-md border bg-primary/5 p-4 grid md:grid-cols-[1fr_auto] gap-3 items-end">
                   <div>
                     <Label>Document title shown to sponsor</Label>
                     <Input

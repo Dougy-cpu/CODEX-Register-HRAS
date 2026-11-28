@@ -27,6 +27,8 @@ describe("checkout visual guardrails", () => {
       "components/phone-scanner-link.tsx",
       "components/scanner-save-status.tsx",
       "pages/admin/lead-scanner.tsx",
+      "pages/admin/sponsor-detail.tsx",
+      "pages/admin/sponsors.tsx",
       "pages/scanner-test-badges.tsx",
       "pages/scanner-test.tsx",
       "pages/sponsor/portal-event.tsx",
