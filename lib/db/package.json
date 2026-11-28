@@ -9,7 +9,9 @@
   },
   "scripts": {
     "push": "drizzle-kit push --config ./drizzle.config.ts",
-    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts"
+    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts",
+    "migrate:sponsors": "node ./scripts/migrate-sponsor-workspace.mjs",
+    "migrate:lead-scanner": "node ./scripts/migrate-lead-scanner.mjs"
   },
   "dependencies": {
     "drizzle-orm": "catalog:",
@@ -18,7 +20,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.3.16",
     "@types/node": "catalog:",
     "@types/pg": "^8.18.0",
     "drizzle-kit": "^0.31.9"

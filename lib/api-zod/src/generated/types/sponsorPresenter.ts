@@ -7,12 +7,10 @@
  */
 
 export interface SponsorPresenter {
-  id: number;
+  id?: number;
   name: string;
-  /** @nullable */
-  email?: string | null;
-  /** @nullable */
-  jobTitle?: string | null;
-  /** @nullable */
+  jobTitle: string;
+  company: string;
   biography?: string | null;
+  displayOrder?: number;
 }

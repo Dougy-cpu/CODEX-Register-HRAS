@@ -8,12 +8,12 @@
 import type { SponsorContactRole } from "./sponsorContactRole";
 
 export interface SponsorContact {
-  id: number;
+  id?: number;
   role: SponsorContactRole;
-  name: string;
-  email: string;
-  /** @nullable */
-  phone?: string | null;
-  /** @nullable */
+  firstName: string;
+  lastName: string;
   jobTitle?: string | null;
+  email: string;
+  phone?: string | null;
+  isPrimary: boolean;
 }

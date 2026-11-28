@@ -13,4 +13,5 @@ export const SponsorSessionStatus = {
   submitted: "submitted",
   changes_requested: "changes_requested",
   approved: "approved",
+  exported: "exported",
 } as const;

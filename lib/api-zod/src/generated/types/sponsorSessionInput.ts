@@ -5,28 +5,20 @@
  * HR Analytics Summit Conference Registration API
  * OpenAPI spec version: 0.1.0
  */
+import type { SponsorPresenter } from "./sponsorPresenter";
 
 export interface SponsorSessionInput {
-  entitlementId: number;
   /**
-   * @minLength 1
-   * @maxLength 200
+   * Reject stale edits without replacing a newer revision.
+   * @minimum 0
    */
-  title: string;
-  /**
-   * @minLength 1
-   * @maxLength 100
-   */
-  sessionType: string;
-  /**
-   * @maxLength 100
-   * @nullable
-   */
-  format?: string | null;
-  /**
-   * @maxLength 5000
-   * @nullable
-   */
-  description?: string | null;
-  submitForReview?: boolean;
+  expectedRevision?: number;
+  /** @maxLength 250 */
+  title?: string;
+  /** @maxLength 1500 */
+  description?: string;
+  /** @maxItems 3 */
+  takeaways?: string[];
+  /** @minItems 1 */
+  presenters?: SponsorPresenter[];
 }

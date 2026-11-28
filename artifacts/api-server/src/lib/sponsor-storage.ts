@@ -1,11 +1,10 @@
 import { Readable } from "node:stream";
 import { Client } from "@replit/object-storage";
-import { getOptionalEnv, isProductionEnv } from "./env";
 
 export class SponsorStorageError extends Error {
   constructor(
     message: string,
-    readonly operation: "put" | "stream" | "delete",
+    readonly operation: string,
     readonly objectKey?: string,
   ) {
     super(message);
@@ -15,6 +14,7 @@ export class SponsorStorageError extends Error {
 
 export interface SponsorObjectStorage {
   put(objectKey: string, contents: Buffer): Promise<void>;
+  exists(objectKey: string): Promise<boolean>;
   stream(objectKey: string): Readable;
   delete(objectKey: string): Promise<void>;
 }
@@ -32,6 +32,14 @@ export class ReplitSponsorObjectStorage implements SponsorObjectStorage {
     if (!result.ok) {
       throw new SponsorStorageError(result.error.message, "put", objectKey);
     }
+  }
+
+  async exists(objectKey: string): Promise<boolean> {
+    const result = await this.getClient().exists(objectKey);
+    if (!result.ok) {
+      throw new SponsorStorageError(result.error.message, "exists", objectKey);
+    }
+    return result.value;
   }
 
   stream(objectKey: string): Readable {
@@ -53,20 +61,29 @@ export class MemorySponsorObjectStorage implements SponsorObjectStorage {
     this.objects.set(objectKey, Buffer.from(contents));
   }
 
+  async exists(objectKey: string): Promise<boolean> {
+    return this.objects.has(objectKey);
+  }
+
   stream(objectKey: string): Readable {
-    const contents = this.objects.get(objectKey);
-    if (!contents) {
+    const value = this.objects.get(objectKey);
+    if (!value) {
       const stream = new Readable({ read() {} });
       queueMicrotask(() =>
-        stream.destroy(new SponsorStorageError("File not found.", "stream", objectKey)),
+        stream.destroy(new SponsorStorageError("Object not found", "stream", objectKey)),
       );
       return stream;
     }
-    return Readable.from(Buffer.from(contents));
+    return Readable.from(Buffer.from(value));
   }
 
   async delete(objectKey: string): Promise<void> {
     this.objects.delete(objectKey);
+  }
+
+  readForTest(objectKey: string): Buffer | undefined {
+    const value = this.objects.get(objectKey);
+    return value ? Buffer.from(value) : undefined;
   }
 }
 
@@ -76,27 +93,20 @@ let defaultStorage: SponsorObjectStorage | undefined;
 export function getSponsorObjectStorage(): SponsorObjectStorage {
   if (overrideStorage) return overrideStorage;
   if (!defaultStorage) {
-    if (process.env.NODE_ENV === "test") {
-      defaultStorage = new MemorySponsorObjectStorage();
-    } else {
-      if (isProductionEnv() && !getOptionalEnv("SPONSOR_STORAGE_PREFIX")) {
-        throw new SponsorStorageError(
-          "SPONSOR_STORAGE_PREFIX must be configured before sponsor files are enabled in production.",
-          "put",
-        );
-      }
-      defaultStorage = new ReplitSponsorObjectStorage();
-    }
+    defaultStorage =
+      process.env.SPONSOR_STORAGE_ADAPTER === "memory"
+        ? new MemorySponsorObjectStorage()
+        : new ReplitSponsorObjectStorage();
   }
   return defaultStorage;
 }
 
 export function setSponsorObjectStorageForTests(storage?: SponsorObjectStorage): void {
   overrideStorage = storage;
-  defaultStorage = undefined;
 }
 
 export function sponsorObjectKey(sponsorId: number, assetId: string, version: number): string {
-  const prefix = getOptionalEnv("SPONSOR_STORAGE_PREFIX") ?? "hras-review";
-  return `${prefix.replace(/^\/+|\/+$/g, "")}/sponsors/${sponsorId}/${assetId}/${version}`;
+  const configuredPrefix = (process.env.SPONSOR_STORAGE_PREFIX ?? "").replace(/^\/+|\/+$/g, "");
+  const base = `sponsors/${sponsorId}/${assetId}/${version}`;
+  return configuredPrefix ? `${configuredPrefix}/${base}` : base;
 }

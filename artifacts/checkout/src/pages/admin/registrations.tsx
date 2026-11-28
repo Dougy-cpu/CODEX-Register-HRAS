@@ -904,80 +904,86 @@ function ExpandedRegistrationDetail({
               )}
             </h4>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                onClick={() => handleEmailResend("confirmation")}
-                disabled={emailResendState.confirmation === "loading"}
-                className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
-                  emailResendState.confirmation === "loading"
-                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                    : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                }`}
-              >
-                {emailResendState.confirmation === "loading" ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Send className="h-3 w-3" />
-                )}
-                {emailResendState.confirmation === "loading"
-                  ? "Sending..."
-                  : "Resend confirmation email"}
-              </button>
-              <button
-                onClick={() => handleEmailResend("welcome")}
-                disabled={emailResendState.welcome === "loading"}
-                className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
-                  emailResendState.welcome === "loading"
-                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                    : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                }`}
-              >
-                {emailResendState.welcome === "loading" ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Send className="h-3 w-3" />
-                )}
-                {emailResendState.welcome === "loading" ? "Sending..." : "Resend welcome emails"}
-              </button>
-              <button
-                onClick={() => setCommunitySocialConfirmOpen(true)}
-                disabled={
-                  emailResendState.community_social === "loading" ||
-                  communitySocialRecipientCount === 0
-                }
-                className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-md transition-all ${
-                  emailResendState.community_social === "loading" ||
-                  communitySocialRecipientCount === 0
-                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                    : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                }`}
-              >
-                {emailResendState.community_social === "loading" ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Send className="h-3 w-3" />
-                )}
-                {emailResendState.community_social === "loading"
-                  ? "Sending..."
-                  : data.communitySocialEmailSent
-                    ? "Resend Community Social email"
-                    : "Send Community Social email"}
-              </button>
-              <button
-                onClick={handleRedeliver}
-                disabled={redeliverState === "loading"}
-                className={`${data.needsAttention ? "inline-flex" : "hidden"} items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
-                  redeliverState === "loading"
-                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
-                    : data.needsAttention
-                      ? "bg-amber-600 text-white hover:bg-amber-700"
-                      : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-                }`}
-              >
-                {redeliverState === "loading" && (
-                  <span className="animate-spin rounded-full h-3 w-3 border-b-2 border-current" />
-                )}
-                {redeliverState === "loading" ? "Redelivering…" : "Redeliver"}
-              </button>
+              {data.registrationSource !== "sponsor_staff" && (
+                <>
+                  <button
+                    onClick={() => handleEmailResend("confirmation")}
+                    disabled={emailResendState.confirmation === "loading"}
+                    className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
+                      emailResendState.confirmation === "loading"
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                        : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {emailResendState.confirmation === "loading" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Send className="h-3 w-3" />
+                    )}
+                    {emailResendState.confirmation === "loading"
+                      ? "Sending..."
+                      : "Resend confirmation email"}
+                  </button>
+                  <button
+                    onClick={() => handleEmailResend("welcome")}
+                    disabled={emailResendState.welcome === "loading"}
+                    className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
+                      emailResendState.welcome === "loading"
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                        : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {emailResendState.welcome === "loading" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Send className="h-3 w-3" />
+                    )}
+                    {emailResendState.welcome === "loading"
+                      ? "Sending..."
+                      : "Resend welcome emails"}
+                  </button>
+                  <button
+                    onClick={() => setCommunitySocialConfirmOpen(true)}
+                    disabled={
+                      emailResendState.community_social === "loading" ||
+                      communitySocialRecipientCount === 0
+                    }
+                    className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-md transition-all ${
+                      emailResendState.community_social === "loading" ||
+                      communitySocialRecipientCount === 0
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                        : "bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                    }`}
+                  >
+                    {emailResendState.community_social === "loading" ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Send className="h-3 w-3" />
+                    )}
+                    {emailResendState.community_social === "loading"
+                      ? "Sending..."
+                      : data.communitySocialEmailSent
+                        ? "Resend Community Social email"
+                        : "Send Community Social email"}
+                  </button>
+                </>
+              )}
+              {data.needsAttention && (
+                <button
+                  onClick={handleRedeliver}
+                  disabled={redeliverState === "loading"}
+                  className={`inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded transition-all ${
+                    redeliverState === "loading"
+                      ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                      : "bg-amber-600 text-white hover:bg-amber-700"
+                  }`}
+                >
+                  {redeliverState === "loading" && (
+                    <span className="animate-spin rounded-full h-3 w-3 border-b-2 border-current" />
+                  )}
+                  {redeliverState === "loading" ? "Redelivering…" : "Redeliver failed delivery"}
+                </button>
+              )}
             </div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
@@ -1421,7 +1427,7 @@ function ExpandedRegistrationDetail({
           </div>
         )}
 
-      {canDownloadReceipt && (
+      {canDownloadReceipt && data?.registrationSource !== "sponsor_staff" && (
         <div className="flex flex-wrap items-center gap-3 text-sm border border-border bg-muted/20 p-3">
           <button
             type="button"
@@ -1562,7 +1568,7 @@ function ExpandedRegistrationDetail({
                       </td>
                       <td className="p-3">
                         <div className="flex items-center gap-1">
-                          {canDownloadReceipt && (
+                          {canDownloadReceipt && data?.registrationSource !== "sponsor_staff" && (
                             <button
                               type="button"
                               onClick={() => handleDownloadReceipt(a.id)}
@@ -2431,13 +2437,21 @@ export default function AdminRegistrations() {
                       </TableCell>
                       <TableCell>
                         <span
-                          className={`text-xs font-bold px-2 py-0.5 uppercase rounded ${reg.passType === "business" ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-700"}`}
+                          className={`text-xs font-bold px-2 py-0.5 uppercase rounded ${reg.registrationSource === "sponsor_staff" ? "bg-emerald-100 text-emerald-800" : reg.passType === "business" ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-700"}`}
                         >
-                          {reg.passType === "business" ? "Business" : "Standard"}
+                          {reg.registrationSource === "sponsor_staff"
+                            ? "Sponsor staff"
+                            : reg.passType === "business"
+                              ? "Business"
+                              : "Standard"}
                         </span>
                       </TableCell>
                       <TableCell>{reg.quantity}</TableCell>
-                      <TableCell className="font-medium">£{reg.totalAmount}</TableCell>
+                      <TableCell className="font-medium">
+                        {reg.registrationSource === "sponsor_staff"
+                          ? "Included"
+                          : `£${reg.totalAmount}`}
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-col gap-1">
                           {statusBadge(reg.status)}

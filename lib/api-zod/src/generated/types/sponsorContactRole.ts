@@ -11,6 +11,6 @@ export type SponsorContactRole = (typeof SponsorContactRole)[keyof typeof Sponso
 export const SponsorContactRole = {
   primary: "primary",
   onsite: "onsite",
-  billing: "billing",
+  marketing: "marketing",
   other: "other",
 } as const;

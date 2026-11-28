@@ -8,7 +8,13 @@
 
 export interface SponsorLeadNote {
   id: string;
-  note: string;
+  operatorId?: string | null;
+  operatorName: string;
+  note: string | null;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating: number | null;
   createdAt: Date;
-  authorName: string;
 }

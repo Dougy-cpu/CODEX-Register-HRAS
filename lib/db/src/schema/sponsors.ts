@@ -1,6 +1,6 @@
-import { createInsertSchema } from "drizzle-zod";
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
@@ -11,371 +11,153 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { promoCodesTable } from "./promo-codes";
 
-export const hrasSponsorStatusEnum = pgEnum("hras_sponsor_status", [
+export const sponsorStatusEnum = pgEnum("sponsor_status", [
   "draft",
-  "active",
-  "paused",
-  "archived",
-]);
-export const hrasSponsorMemberRoleEnum = pgEnum("hras_sponsor_member_role", [
-  "coordinator",
-  "rep",
-]);
-export const hrasSponsorContactRoleEnum = pgEnum("hras_sponsor_contact_role", [
-  "primary",
-  "onsite",
-  "billing",
-  "other",
-]);
-export const hrasSponsorStaffStatusEnum = pgEnum("hras_sponsor_staff_status", [
-  "awaiting_details",
   "confirmed",
+  "paused",
+  "completed",
   "cancelled",
 ]);
-export const hrasSponsorRequestStatusEnum = pgEnum("hras_sponsor_request_status", [
-  "pending",
-  "approved",
-  "declined",
+
+export const sponsorContactRoleEnum = pgEnum("sponsor_contact_role", [
+  "primary",
+  "onsite",
+  "marketing",
+  "other",
 ]);
-export const hrasSponsorSessionStatusEnum = pgEnum("hras_sponsor_session_status", [
+
+export const sponsorPromoKindEnum = pgEnum("sponsor_promo_kind", ["vip", "public"]);
+
+export const sponsorTaskStatusEnum = pgEnum("sponsor_task_status", [
+  "todo",
+  "submitted",
+  "completed",
+  "overdue",
+  "not_required",
+]);
+
+export const sponsorSessionTypeEnum = pgEnum("sponsor_session_type", [
+  "quickfire",
+  "keynote",
+  "other",
+]);
+
+export const sponsorSessionStatusEnum = pgEnum("sponsor_session_status", [
   "draft",
   "submitted",
   "changes_requested",
   "approved",
-]);
-export const hrasSponsorAssetStatusEnum = pgEnum("hras_sponsor_asset_status", [
-  "pending_review",
-  "approved",
-  "changes_requested",
-  "rejected",
-]);
-export const hrasSponsorTaskStatusEnum = pgEnum("hras_sponsor_task_status", [
-  "not_started",
-  "in_progress",
-  "complete",
-  "overdue",
+  "exported",
 ]);
 
-export const sponsorPackagesTable = pgTable(
-  "hras_sponsor_packages",
-  {
-    id: serial("id").primaryKey(),
-    name: text("name").notNull(),
-    description: text("description"),
-    isActive: boolean("is_active").notNull().default(true),
-    assetRules: jsonb("asset_rules").$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    nameUnique: uniqueIndex("hras_sponsor_packages_name_uniq").on(table.name),
-  }),
-);
+export const sponsorAssetCategoryEnum = pgEnum("sponsor_asset_category", [
+  "logo",
+  "headshot",
+  "slides",
+  "session_material",
+  "logistics",
+  "other",
+]);
 
-export const sponsorPackagePassesTable = pgTable(
-  "hras_sponsor_package_passes",
-  {
-    id: serial("id").primaryKey(),
-    packageId: integer("package_id")
-      .notNull()
-      .references(() => sponsorPackagesTable.id, { onDelete: "cascade" }),
-    passLabel: text("pass_label").notNull(),
-    quantity: integer("quantity").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    packageIdx: index("hras_sponsor_package_passes_package_idx").on(table.packageId),
-    packagePassUnique: uniqueIndex("hras_sponsor_package_passes_label_uniq").on(
-      table.packageId,
-      table.passLabel,
-    ),
-  }),
-);
-
-export const sponsorPackageSessionsTable = pgTable(
-  "hras_sponsor_package_sessions",
-  {
-    id: serial("id").primaryKey(),
-    packageId: integer("package_id")
-      .notNull()
-      .references(() => sponsorPackagesTable.id, { onDelete: "cascade" }),
-    sessionType: text("session_type").notNull(),
-    quantity: integer("quantity").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    packageIdx: index("hras_sponsor_package_sessions_package_idx").on(table.packageId),
-    packageTypeUnique: uniqueIndex("hras_sponsor_package_sessions_type_uniq").on(
-      table.packageId,
-      table.sessionType,
-    ),
-  }),
-);
+export const sponsorAssetStatusEnum = pgEnum("sponsor_asset_status", [
+  "active",
+  "archived",
+  "missing",
+]);
 
 export const sponsorsTable = pgTable(
-  "hras_sponsors",
+  "sponsors",
   {
     id: serial("id").primaryKey(),
     company: text("company").notNull(),
-    packageId: integer("package_id").references(() => sponsorPackagesTable.id, {
-      onDelete: "set null",
-    }),
-    status: hrasSponsorStatusEnum("status").notNull().default("draft"),
-    accessVersion: integer("access_version").notNull().default(1),
-    shareLeadsWithTeam: boolean("share_leads_with_team").notNull().default(false),
+    packageLabel: text("package_label").notNull(),
+    status: sponsorStatusEnum("status").notNull().default("draft"),
+    confirmationDate: date("confirmation_date"),
+    notes: text("notes"),
+    vipAllocation: integer("vip_allocation").notNull().default(0),
+    vipMaxPerBooking: integer("vip_max_per_booking").notNull().default(1),
+    staffAllocation: integer("staff_allocation").notNull().default(0),
+    vipCodeDraft: text("vip_code_draft").notNull(),
+    publicCodeDraft: text("public_code_draft").notNull(),
+    portalAccessVersion: integer("portal_access_version").notNull().default(1),
+    requiredDeliverables: jsonb("required_deliverables")
+      .$type<Record<string, boolean>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    welcomeEmailSentAt: timestamp("welcome_email_sent_at", { withTimezone: true }),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (table) => ({
-    statusIdx: index("hras_sponsors_status_idx").on(table.status),
-    companyIdx: index("hras_sponsors_company_idx").on(table.company),
+    companyLowerIdx: index("sponsors_company_lower_idx").on(sql`lower(${table.company})`),
+    statusIdx: index("sponsors_status_idx").on(table.status),
   }),
 );
 
 export const sponsorContactsTable = pgTable(
-  "hras_sponsor_contacts",
+  "sponsor_contacts",
   {
     id: serial("id").primaryKey(),
     sponsorId: integer("sponsor_id")
       .notNull()
       .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    role: hrasSponsorContactRoleEnum("role").notNull(),
-    name: text("name").notNull(),
+    role: sponsorContactRoleEnum("role").notNull().default("other"),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    jobTitle: text("job_title"),
     email: text("email").notNull(),
     phone: text("phone"),
-    jobTitle: text("job_title"),
+    isPrimary: boolean("is_primary").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_contacts_sponsor_idx").on(table.sponsorId),
-  }),
-);
-
-export const sponsorMembersTable = pgTable(
-  "hras_sponsor_members",
-  {
-    id: serial("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
+    updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    staffId: integer("staff_id"),
-    role: hrasSponsorMemberRoleEnum("role").notNull(),
-    name: text("name").notNull(),
-    email: text("email").notNull(),
-    scannerCredit: integer("scanner_credit").notNull().default(0),
-    isActive: boolean("is_active").notNull().default(true),
-    accessVersion: integer("access_version").notNull().default(1),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (table) => ({
-    sponsorIdx: index("hras_sponsor_members_sponsor_idx").on(table.sponsorId),
-    sponsorEmailUnique: uniqueIndex("hras_sponsor_members_email_uniq").on(
+    sponsorIdx: index("sponsor_contacts_sponsor_idx").on(table.sponsorId),
+    sponsorEmailUniq: uniqueIndex("sponsor_contacts_sponsor_email_uniq").on(
       table.sponsorId,
-      table.email,
+      sql`lower(${table.email})`,
     ),
   }),
 );
 
-export const sponsorInvitesTable = pgTable(
-  "hras_sponsor_invites",
-  {
-    id: text("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    memberId: integer("member_id")
-      .notNull()
-      .references(() => sponsorMembersTable.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").notNull().unique(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    consumedAt: timestamp("consumed_at", { withTimezone: true }),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_invites_sponsor_idx").on(table.sponsorId),
-    memberIdx: index("hras_sponsor_invites_member_idx").on(table.memberId),
-  }),
-);
-
-export const sponsorPassEntitlementsTable = pgTable(
-  "hras_sponsor_pass_entitlements",
+export const sponsorPromoCodesTable = pgTable(
+  "sponsor_promo_codes",
   {
     id: serial("id").primaryKey(),
     sponsorId: integer("sponsor_id")
       .notNull()
       .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    passLabel: text("pass_label").notNull(),
-    quantity: integer("quantity").notNull().default(0),
-    packageQuantity: integer("package_quantity").notNull().default(0),
+    promoCodeId: integer("promo_code_id")
+      .notNull()
+      .references(() => promoCodesTable.id, { onDelete: "restrict" }),
+    kind: sponsorPromoKindEnum("kind").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
-    sponsorIdx: index("hras_sponsor_pass_entitlements_sponsor_idx").on(table.sponsorId),
-    sponsorPassUnique: uniqueIndex("hras_sponsor_pass_entitlements_uniq").on(
+    sponsorKindUniq: uniqueIndex("sponsor_promo_codes_sponsor_kind_uniq").on(
       table.sponsorId,
-      table.passLabel,
+      table.kind,
     ),
-  }),
-);
-
-export const sponsorStaffTable = pgTable(
-  "hras_sponsor_staff",
-  {
-    id: serial("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    entitlementId: integer("entitlement_id")
-      .notNull()
-      .references(() => sponsorPassEntitlementsTable.id, { onDelete: "restrict" }),
-    memberId: integer("member_id").references(() => sponsorMembersTable.id, {
-      onDelete: "set null",
-    }),
-    firstName: text("first_name"),
-    lastName: text("last_name"),
-    email: text("email"),
-    company: text("company"),
-    jobTitle: text("job_title"),
-    dietaryRequirements: text("dietary_requirements"),
-    status: hrasSponsorStaffStatusEnum("status").notNull().default("awaiting_details"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_staff_sponsor_idx").on(table.sponsorId),
-    entitlementIdx: index("hras_sponsor_staff_entitlement_idx").on(table.entitlementId),
-    memberIdx: index("hras_sponsor_staff_member_idx").on(table.memberId),
-  }),
-);
-
-export const sponsorPassRequestsTable = pgTable(
-  "hras_sponsor_pass_requests",
-  {
-    id: serial("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    passLabel: text("pass_label").notNull(),
-    quantity: integer("quantity").notNull(),
-    reason: text("reason").notNull(),
-    status: hrasSponsorRequestStatusEnum("status").notNull().default("pending"),
-    decisionNote: text("decision_note"),
-    decidedAt: timestamp("decided_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_pass_requests_sponsor_idx").on(table.sponsorId),
-    statusIdx: index("hras_sponsor_pass_requests_status_idx").on(table.status),
-  }),
-);
-
-export const sponsorSessionEntitlementsTable = pgTable(
-  "hras_sponsor_session_entitlements",
-  {
-    id: serial("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    sessionType: text("session_type").notNull(),
-    quantity: integer("quantity").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_session_entitlements_sponsor_idx").on(table.sponsorId),
-    sponsorTypeUnique: uniqueIndex("hras_sponsor_session_entitlements_uniq").on(
-      table.sponsorId,
-      table.sessionType,
-    ),
-  }),
-);
-
-export const sponsorSessionsTable = pgTable(
-  "hras_sponsor_sessions",
-  {
-    id: serial("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    entitlementId: integer("entitlement_id")
-      .notNull()
-      .references(() => sponsorSessionEntitlementsTable.id, { onDelete: "restrict" }),
-    title: text("title").notNull(),
-    sessionType: text("session_type").notNull(),
-    format: text("format"),
-    description: text("description"),
-    status: hrasSponsorSessionStatusEnum("status").notNull().default("draft"),
-    deadline: timestamp("deadline", { withTimezone: true }),
-    reviewNote: text("review_note"),
-    approvedAt: timestamp("approved_at", { withTimezone: true }),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_sessions_sponsor_idx").on(table.sponsorId),
-    entitlementIdx: index("hras_sponsor_sessions_entitlement_idx").on(table.entitlementId),
-    statusIdx: index("hras_sponsor_sessions_status_idx").on(table.status),
-  }),
-);
-
-export const sponsorPresentersTable = pgTable(
-  "hras_sponsor_presenters",
-  {
-    id: serial("id").primaryKey(),
-    sessionId: integer("session_id")
-      .notNull()
-      .references(() => sponsorSessionsTable.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    email: text("email"),
-    jobTitle: text("job_title"),
-    biography: text("biography"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sessionIdx: index("hras_sponsor_presenters_session_idx").on(table.sessionId),
-  }),
-);
-
-export const sponsorAssetsTable = pgTable(
-  "hras_sponsor_assets",
-  {
-    id: text("id").primaryKey(),
-    sponsorId: integer("sponsor_id")
-      .notNull()
-      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    uploadedByMemberId: integer("uploaded_by_member_id").references(() => sponsorMembersTable.id, {
-      onDelete: "set null",
-    }),
-    sessionId: integer("session_id").references(() => sponsorSessionsTable.id, {
-      onDelete: "set null",
-    }),
-    filename: text("filename").notNull(),
-    contentType: text("content_type").notNull(),
-    sizeBytes: integer("size_bytes").notNull(),
-    sha256: text("sha256").notNull(),
-    objectKey: text("object_key").notNull().unique(),
-    category: text("category").notNull(),
-    status: hrasSponsorAssetStatusEnum("status").notNull().default("pending_review"),
-    reviewNote: text("review_note"),
-    version: integer("version").notNull().default(1),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => ({
-    sponsorIdx: index("hras_sponsor_assets_sponsor_idx").on(table.sponsorId),
-    sessionIdx: index("hras_sponsor_assets_session_idx").on(table.sessionId),
-    statusIdx: index("hras_sponsor_assets_status_idx").on(table.status),
+    promoUniq: uniqueIndex("sponsor_promo_codes_promo_uniq").on(table.promoCodeId),
   }),
 );
 
 export const sponsorTasksTable = pgTable(
-  "hras_sponsor_tasks",
+  "sponsor_tasks",
   {
     id: serial("id").primaryKey(),
     sponsorId: integer("sponsor_id")
@@ -383,47 +165,248 @@ export const sponsorTasksTable = pgTable(
       .references(() => sponsorsTable.id, { onDelete: "cascade" }),
     taskKey: text("task_key").notNull(),
     label: text("label").notNull(),
+    required: boolean("required").notNull().default(true),
     dueAt: timestamp("due_at", { withTimezone: true }),
-    status: hrasSponsorTaskStatusEnum("status").notNull().default("not_started"),
+    status: sponsorTaskStatusEnum("status").notNull().default("todo"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    lastDeadlineCheckOn: date("last_deadline_check_on"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (table) => ({
-    sponsorIdx: index("hras_sponsor_tasks_sponsor_idx").on(table.sponsorId),
-    taskUnique: uniqueIndex("hras_sponsor_tasks_key_uniq").on(table.sponsorId, table.taskKey),
+    sponsorTaskUniq: uniqueIndex("sponsor_tasks_sponsor_key_uniq").on(
+      table.sponsorId,
+      table.taskKey,
+    ),
+    dueIdx: index("sponsor_tasks_due_idx").on(table.dueAt, table.status),
   }),
 );
 
-export const sponsorActivityTable = pgTable(
-  "hras_sponsor_activity",
+export const sponsorSessionsTable = pgTable(
+  "sponsor_sessions",
   {
     id: serial("id").primaryKey(),
     sponsorId: integer("sponsor_id")
       .notNull()
       .references(() => sponsorsTable.id, { onDelete: "cascade" }),
-    actorMemberId: integer("actor_member_id").references(() => sponsorMembersTable.id, {
-      onDelete: "set null",
-    }),
-    action: text("action").notNull(),
-    summary: text("summary").notNull(),
-    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    type: sponsorSessionTypeEnum("type").notNull(),
+    entitlementLabel: text("entitlement_label").notNull(),
+    title: text("title"),
+    description: text("description"),
+    takeaways: text("takeaways")
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    status: sponsorSessionStatusEnum("status").notNull().default("draft"),
+    headshotRequired: boolean("headshot_required").notNull().default(true),
+    takeawaysRequired: boolean("takeaways_required").notNull().default(true),
+    slidesRequired: boolean("slides_required").notNull().default(false),
+    feedback: text("feedback"),
+    currentRevision: integer("current_revision").notNull().default(0),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    exportedAt: timestamp("exported_at", { withTimezone: true }),
+    exportedRevision: integer("exported_revision"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
   },
   (table) => ({
-    sponsorIdx: index("hras_sponsor_activity_sponsor_idx").on(table.sponsorId),
-    createdIdx: index("hras_sponsor_activity_created_idx").on(table.createdAt),
+    sponsorIdx: index("sponsor_sessions_sponsor_idx").on(table.sponsorId),
+    statusIdx: index("sponsor_sessions_status_idx").on(table.status),
   }),
 );
 
-export const insertSponsorPackageSchema = createInsertSchema(sponsorPackagesTable).omit({
+export const sponsorSessionRevisionsTable = pgTable(
+  "sponsor_session_revisions",
+  {
+    id: serial("id").primaryKey(),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => sponsorSessionsTable.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+    actor: text("actor").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    revisionUniq: uniqueIndex("sponsor_session_revisions_session_revision_uniq").on(
+      table.sessionId,
+      table.revision,
+    ),
+  }),
+);
+
+export const sponsorPresentersTable = pgTable(
+  "sponsor_presenters",
+  {
+    id: serial("id").primaryKey(),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => sponsorSessionsTable.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    jobTitle: text("job_title").notNull(),
+    company: text("company").notNull(),
+    biography: text("biography"),
+    displayOrder: integer("display_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => ({
+    sessionIdx: index("sponsor_presenters_session_idx").on(table.sessionId),
+  }),
+);
+
+export const sponsorAssetsTable = pgTable(
+  "sponsor_assets",
+  {
+    id: text("id").primaryKey(),
+    sponsorId: integer("sponsor_id")
+      .notNull()
+      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
+    sessionId: integer("session_id").references(() => sponsorSessionsTable.id, {
+      onDelete: "set null",
+    }),
+    presenterId: integer("presenter_id").references(() => sponsorPresentersTable.id, {
+      onDelete: "set null",
+    }),
+    category: sponsorAssetCategoryEnum("category").notNull(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    checksumSha256: text("checksum_sha256").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    version: integer("version").notNull().default(1),
+    status: sponsorAssetStatusEnum("status").notNull().default("active"),
+    replacesAssetId: text("replaces_asset_id"),
+    uploaderType: text("uploader_type").notNull(),
+    uploaderLabel: text("uploader_label"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => ({
+    sponsorIdx: index("sponsor_assets_sponsor_idx").on(table.sponsorId),
+    libraryIdx: index("sponsor_assets_library_idx").on(
+      table.status,
+      table.category,
+      table.createdAt,
+    ),
+  }),
+);
+
+export const sponsorDocumentsTable = pgTable(
+  "sponsor_documents",
+  {
+    id: serial("id").primaryKey(),
+    sponsorId: integer("sponsor_id")
+      .notNull()
+      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => sponsorAssetsTable.id, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    required: boolean("required").notNull().default(true),
+    acknowledgementVersion: integer("acknowledgement_version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => ({
+    sponsorIdx: index("sponsor_documents_sponsor_idx").on(table.sponsorId),
+  }),
+);
+
+export const sponsorDocumentAcknowledgementsTable = pgTable(
+  "sponsor_document_acknowledgements",
+  {
+    id: serial("id").primaryKey(),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => sponsorDocumentsTable.id, { onDelete: "cascade" }),
+    sponsorContactId: integer("sponsor_contact_id").references(() => sponsorContactsTable.id, {
+      onDelete: "set null",
+    }),
+    version: integer("version").notNull(),
+    acknowledgedBy: text("acknowledged_by").notNull(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    acknowledgementUniq: uniqueIndex("sponsor_document_ack_version_uniq").on(
+      table.documentId,
+      table.version,
+    ),
+  }),
+);
+
+export const sponsorPassRequestsTable = pgTable(
+  "sponsor_pass_requests",
+  {
+    id: serial("id").primaryKey(),
+    sponsorId: integer("sponsor_id")
+      .notNull()
+      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
+    requestedVip: integer("requested_vip").notNull().default(0),
+    requestedStaff: integer("requested_staff").notNull().default(0),
+    message: text("message"),
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => ({
+    sponsorIdx: index("sponsor_pass_requests_sponsor_idx").on(table.sponsorId, table.status),
+  }),
+);
+
+export const sponsorActivityTable = pgTable(
+  "sponsor_activity",
+  {
+    id: serial("id").primaryKey(),
+    sponsorId: integer("sponsor_id")
+      .notNull()
+      .references(() => sponsorsTable.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    actorType: text("actor_type").notNull(),
+    actorLabel: text("actor_label"),
+    data: jsonb("data")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    sponsorCreatedIdx: index("sponsor_activity_sponsor_created_idx").on(
+      table.sponsorId,
+      table.createdAt,
+    ),
+  }),
+);
+
+export const insertSponsorSchema = createInsertSchema(sponsorsTable).omit({
   id: true,
+  confirmedAt: true,
+  welcomeEmailSentAt: true,
+  pausedAt: true,
+  cancelledAt: true,
   createdAt: true,
   updatedAt: true,
 });
-export type SponsorPackage = typeof sponsorPackagesTable.$inferSelect;
+
+export type InsertSponsor = z.infer<typeof insertSponsorSchema>;
 export type Sponsor = typeof sponsorsTable.$inferSelect;
-export type SponsorMember = typeof sponsorMembersTable.$inferSelect;
-export type SponsorStaff = typeof sponsorStaffTable.$inferSelect;
-export type SponsorPassRequest = typeof sponsorPassRequestsTable.$inferSelect;
+export type SponsorContact = typeof sponsorContactsTable.$inferSelect;
 export type SponsorSession = typeof sponsorSessionsTable.$inferSelect;
 export type SponsorAsset = typeof sponsorAssetsTable.$inferSelect;

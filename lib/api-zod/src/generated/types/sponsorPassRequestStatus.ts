@@ -10,7 +10,7 @@ export type SponsorPassRequestStatus =
   (typeof SponsorPassRequestStatus)[keyof typeof SponsorPassRequestStatus];
 
 export const SponsorPassRequestStatus = {
-  pending: "pending",
-  approved: "approved",
+  open: "open",
+  resolved: "resolved",
   declined: "declined",
 } as const;

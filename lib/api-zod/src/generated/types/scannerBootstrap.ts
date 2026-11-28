@@ -5,11 +5,13 @@
  * HR Analytics Summit Conference Registration API
  * OpenAPI spec version: 0.1.0
  */
+import type { ScannerDeviceState } from "./scannerDeviceState";
+import type { ScannerWindow } from "./scannerWindow";
 
 export interface ScannerBootstrap {
-  eventKey: string;
-  creditsRemaining: number;
-  pendingCount: number;
-  practiceBadgeCode: string;
-  teamSharingEnabled: boolean;
+  companyKey?: string;
+  device: ScannerDeviceState;
+  scannerWindow: ScannerWindow;
+  /** @pattern ^[0-9A-F]{12}$ */
+  testQrValue: string;
 }

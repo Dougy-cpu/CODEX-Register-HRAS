@@ -1,7 +1,20 @@
+import { namedRegistrationRecipient, registrationCommunity } from "./registration-community";
 import https from "https";
 import http from "http";
 import nodemailer from "nodemailer";
 import { logger } from "./logger";
+import { prepareInlineEmailImages } from "./email-images";
+import {
+  approvedEmailImages,
+  approvedEmailTemplates,
+  confirmationDesignVars,
+  emailPlainText,
+  emailSection,
+  isApprovedEmailDesign,
+  renderApprovedEmail,
+  welcomeDesignVars,
+  type EmailDocument,
+} from "./approved-email-design";
 import { defaultOrderRef, DEFAULT_REF_PREFIX, DEFAULT_REF_OFFSET } from "./order-reference";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,13 +29,13 @@ import {
   eventSettingsTable,
 } from "@workspace/db";
 import type { EventSettings } from "@workspace/db";
-import { eq } from "drizzle-orm";
-import { generatePdfReceipt } from "./pdf";
-import { buildGoogleCalendarUrl, buildOutlookCalendarUrl, type CalendarEvent } from "./ics";
+import { and, eq, sql } from "drizzle-orm";
 import {
-  getOrCreateReceiptDocumentForBooking,
-  saveReceiptDocumentForBooking,
+  archiveGeneratedReceiptForPaidBooking,
+  archiveReceiptPdf,
+  generateReceiptPdfForBooking,
 } from "./receipt-documents";
+import { buildGoogleCalendarUrl, buildOutlookCalendarUrl, type CalendarEvent } from "./ics";
 import {
   formatAttendeeSeatLabel,
   formatAttendeeSnapshotName,
@@ -75,7 +88,7 @@ function getCompanyInfoPdf(): Buffer | null {
         "Company info PDF loaded for email attachments",
       );
     } else {
-      logger.warn({ assetPath }, "Company info PDF not found — will not be attached to emails");
+      logger.warn({ assetPath }, "Company info PDF not found - will not be attached to emails");
       _companyInfoPdf = null;
     }
   } catch (err) {
@@ -87,15 +100,15 @@ function getCompanyInfoPdf(): Buffer | null {
 
 const defaultSettings: Omit<EventSettings, "id" | "updatedAt"> = {
   eventName: "HR Analytics Summit",
-  eventDate: "3 September 2026",
+  eventDate: "Thursday, 3 September 2026",
   eventVenue: "155 Bishopsgate, London",
   eventVenuePostcode: "EC2M 3TQ",
-  orgName: "People Strategy Hub Ltd",
+  orgName: "Dynamic Business Leaders Limited",
   orgAddress: "London, UK",
   orgWebsite: "https://www.hranalyticssummit.com",
   logoDataUrl: null,
   fromName: "HR Analytics Summit",
-  fromEmail: "noreply@hranalyticssummit.com",
+  fromEmail: "douglas@peoplestrategyhub.com",
   freeagentRefreshToken: null,
   freeagentAccessToken: null,
   freeagentTokenExpiresAt: null,
@@ -128,20 +141,20 @@ export const DEFAULT_INVOICE_HELP_CONTENT = `When will I receive the invoice?
 We email a VAT invoice to the billing address you provide as soon as your registration is confirmed, usually within a few minutes.
 
 What are the payment terms?
-Invoices are due within 14 days, or before the event date if sooner. Your passes are reserved as soon as the invoice is issued.
+Invoices are due within 14 days, or before the event date if sooner. Your seats are reserved as soon as the invoice is issued.
 
 How can I pay?
-- Card or bank transfer using the secure "Pay Online" link on the invoice.
-- BACS / wire transfer to the bank account printed at the bottom of the invoice (please quote your booking reference).
+The invoice email includes supplier details, bank information, payment instructions and a secure Stripe payment link.
+Your finance team can settle the invoice by bank transfer or through Stripe.
 
 Where do I send remittance advice?
-Email remittance to accounts@hranalyticssummit.com so we can match your payment quickly.
+Email remittance to douglas@peoplestrategyhub.com so we can match your payment quickly.
 
 Need a PO number on the invoice?
-You can add or update a PO number and edit any billing field at any time before payment using the secure self-service link in your confirmation email. We will email a revised invoice with the PO included.
+You can add or update a PO number before payment using the secure billing link in your confirmation email. We will re-issue the invoice automatically after billing or PO updates.
 
 Questions?
-Email accounts@hranalyticssummit.com and we'll come back to you within one working day.`;
+Email douglas@peoplestrategyhub.com and we'll come back to you within one working day.`;
 
 /**
  * Render plain-text invoice help into safe HTML for emails. Paragraphs are
@@ -164,7 +177,7 @@ export function renderInvoiceHelpHtml(text: string): string {
       // First line of a multi-line block is treated as a bold heading.
       if (lines.length > 1) {
         const [heading, ...rest] = lines;
-        return `<p style="margin:12px 0 4px;font-weight:600;color:#221D1B;">${escHtml(heading)}</p><p style="margin:0 0 8px;color:#444;">${escHtml(rest.join(" "))}</p>`;
+        return `<p style="margin:12px 0 4px;font-weight:600;color:#000000;">${escHtml(heading)}</p><p style="margin:0 0 8px;color:#444;">${escHtml(rest.join(" "))}</p>`;
       }
       return `<p style="margin:8px 0;color:#444;">${escHtml(lines[0])}</p>`;
     })
@@ -206,7 +219,7 @@ function createTransporter() {
   const port = parseInt(process.env.SMTP_PORT || "587");
 
   if (!host || !user || !pass) {
-    logger.warn("SMTP credentials not configured — emails will be logged but not sent");
+    logger.warn("SMTP credentials not configured - emails will be logged but not sent");
     return null;
   }
 
@@ -218,7 +231,7 @@ function createTransporter() {
   });
 }
 
-const FROM_EMAIL = process.env.FROM_EMAIL || "noreply@hranalyticssummit.com";
+const FROM_EMAIL = process.env.FROM_EMAIL || "douglas@peoplestrategyhub.com";
 const FROM_NAME = process.env.FROM_NAME || "HR Analytics Summit";
 
 async function logEmail(
@@ -241,10 +254,31 @@ async function logEmail(
   }
 }
 
+async function archivePaidReceiptForEmail(
+  booking: typeof bookingsTable.$inferSelect,
+  attendees: Array<typeof attendeesTable.$inferSelect>,
+  pdfBuffer: Buffer | null,
+  pdfFilename: string,
+  pdfIsReceipt: boolean,
+): Promise<void> {
+  if (booking.status !== "paid") return;
+
+  try {
+    if (pdfBuffer && pdfIsReceipt) {
+      await archiveReceiptPdf(booking.id, pdfBuffer, pdfFilename);
+    } else {
+      await archiveGeneratedReceiptForPaidBooking(booking, attendees);
+    }
+  } catch (err) {
+    logger.warn({ err, bookingId: booking.id }, "Could not archive VAT receipt PDF");
+  }
+}
+
 export async function sendMail(options: {
   to: string | string[];
   subject: string;
   html: string;
+  text?: string;
   attachments?: Array<{ filename: string; content: Buffer; contentType: string }>;
   fromName?: string;
   fromEmail?: string;
@@ -254,7 +288,7 @@ export async function sendMail(options: {
   if (!transporter) {
     logger.info(
       { to: options.to, subject: options.subject },
-      "Email not sent — SMTP not configured",
+      "Email not sent - SMTP not configured",
     );
     return false;
   }
@@ -275,8 +309,11 @@ export async function sendMail(options: {
       to: options.to,
       bcc: options.bcc,
       subject: options.subject,
-      html: options.html,
-      attachments: nodemailerAttachments,
+      html: await prepareInlineEmailImages(options.html),
+      text: options.text ?? emailPlainText(options.html),
+      // CID attachments work in email clients; raw data URLs only work in browser previews.
+      attachDataUrls: true,
+      attachments: [...nodemailerAttachments, ...approvedEmailImages(options.html)],
     });
     return true;
   } catch (err) {
@@ -331,71 +368,69 @@ export function wrapInBrandedLayout(
     typeof settingsOrTitle === "object" && settingsOrTitle !== null ? settingsOrTitle : {};
 
   const eventName = settings.eventName || "HR Analytics Summit";
-  const eventDate = settings.eventDate || "3 September 2026";
+  const eventDate = settings.eventDate || "Thursday, 3 September 2026";
   const eventVenue = settings.eventVenue || "155 Bishopsgate, London";
-  const orgName = settings.orgName || "People Strategy Hub Ltd";
+  const orgName = settings.orgName || "Dynamic Business Leaders Limited";
   const orgAddress = settings.orgAddress || "London, UK";
   const orgWebsite = settings.orgWebsite || "https://www.hranalyticssummit.com";
   const logoDataUrl = settings.logoDataUrl;
 
   const headerContent = logoDataUrl
     ? `<img src="${escHtml(logoDataUrl)}" alt="${escHtml(orgName)}" width="${EMAIL_LOGO_SIZE_PX}" height="${EMAIL_LOGO_SIZE_PX}" style="display:block;width:${EMAIL_LOGO_SIZE_PX}px!important;height:${EMAIL_LOGO_SIZE_PX}px!important;max-width:${EMAIL_LOGO_SIZE_PX}px!important;max-height:${EMAIL_LOGO_SIZE_PX}px!important;margin:0 auto;border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;object-fit:contain;" />`
-    : `<strong style="font-size: 20px; color: #E74F3E;">${escHtml(eventName)}</strong>`;
+    : `<strong style="font-size: 20px; color: #e74f3e;">${escHtml(eventName)}</strong>`;
 
   return `
 <!DOCTYPE html>
 <html>
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${eventName}</title>
   <style>
-    body { font-family: 'Figtree', Arial, sans-serif; background: #FCFBFA; margin: 0; padding: 0; color: #000; }
+    body { font-family: 'Figtree', Arial, sans-serif; background: #fff4f1; margin: 0; padding: 0; color: #000; }
     .wrapper { max-width: 600px; margin: 0 auto; background: #fff; }
-    .header { background: #FCFBFA; padding: 24px 32px; border-bottom: 2px solid #E74F3E; text-align: center; }
+    .header { background: #fff4f1; padding: 24px 32px; border-bottom: 2px solid #e74f3e; text-align: center; }
     .content { padding: 32px; }
     .footer { background: #1a1a1a; color: #ccc; padding: 24px 32px; text-align: center; font-size: 13px; }
-    .footer a { color: #F48847; text-decoration: none; }
+    .footer a { color: #c43d2e; text-decoration: none; }
     h1, h2, h3 { color: #000; }
-    .badge { display: inline-block; background: #F7E25E; color: #221D1B; padding: 4px 12px; border-radius: 100px; font-size: 12px; font-weight: 600; }
-    .cta-btn { display: inline-block; background: #E74F3E; color: #fff; padding: 12px 28px; border-radius: 300px; text-decoration: none; font-weight: 600; margin: 16px 0; }
-    .price-row { display: table; width: 100%; padding: 8px 0; border-bottom: 1px solid #eee; }
-    .price-row span:first-child { display: table-cell; text-align: left; }
-    .price-row span:last-child { display: table-cell; text-align: right; white-space: nowrap; }
-    .price-total { display: table; width: 100%; padding: 12px 0; font-weight: 700; font-size: 18px; }
-    .price-total span:first-child { display: table-cell; text-align: left; }
-    .price-total span:last-child { display: table-cell; text-align: right; white-space: nowrap; }
-    .info-box { background: #FCFBFA; border: 1px solid #DEDDDC; padding: 16px 20px; border-radius: 4px; margin: 16px 0; }
+    .badge { display: inline-block; background: #fff4f1; color: #000000; padding: 4px 12px; border-radius: 100px; font-size: 12px; font-weight: 600; }
+    .cta-btn { display: inline-block; background: #e74f3e; color: #fff; padding: 12px 28px; border-radius: 6px; text-decoration: none; font-weight: 600; margin: 16px 0; }
+    .price-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; }
+    .price-total { display: flex; justify-content: space-between; padding: 12px 0; font-weight: 700; font-size: 18px; }
+    .info-box { background: #fff4f1; border: 1px solid #e2e8f0; padding: 16px 20px; border-radius: 4px; margin: 16px 0; }
   </style>
 </head>
 <body>
   <div class="wrapper">
     <div class="header">
       ${headerContent}
-      <div style="font-size: 13px; color: #666; margin-top: 4px;">${eventDate} · ${eventVenue}</div>
+      <div style="font-size: 13px; color: #666; margin-top: 4px;">${eventDate} - ${eventVenue}</div>
     </div>
     <div class="content">
       ${content}
     </div>
     <div class="footer">
-      <p>&copy; 2026 ${eventName}. All rights reserved.</p>
+      <p>&copy; ${eventName}. All rights reserved.</p>
       <p><a href="${orgWebsite}">${orgWebsite.replace(/^https?:\/\//, "")}</a></p>
-      <p style="font-size: 11px; color: #999;">${orgName} · ${orgAddress}</p>
+      <p style="font-size: 11px; color: #999;">${orgName} - ${orgAddress}</p>
     </div>
   </div>
 </body>
 </html>`;
 }
 
-async function buildConfirmationEmailHtml(
+export async function buildConfirmationEmailHtml(
   booking: typeof bookingsTable.$inferSelect,
   attendees: Array<typeof attendeesTable.$inferSelect>,
   lead: typeof attendeesTable.$inferSelect,
   settings: EventSettings,
+  documents: EmailDocument[] = [],
+  includeCommunity = true,
 ): Promise<{ html: string; subject: string }> {
   const passLabels: Record<string, string> = {
     single: "People & Workforce Pass",
-    team: "Team Pass (3 passes)",
+    team: "Team Pass (3 seats)",
     business: "Business Pass",
   };
   const passLabel = passLabels[booking.passType] || booking.passType;
@@ -409,15 +444,20 @@ async function buildConfirmationEmailHtml(
   const formatCurrency = (n: number) =>
     new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(n);
 
+  const community = includeCommunity
+    ? registrationCommunity("confirmation", booking.orderReference, settings.eventDate)
+    : "";
   const attendeeRowsHtml = attendees
-    .map(
-      (a) => `<tr>
+    .map((a) =>
+      a.isTbc
+        ? `<tr><td colspan="6" style="padding:8px 4px;">Attendee details to be confirmed</td></tr>`
+        : `<tr>
       <td style="padding:8px 4px;border-bottom:1px solid #eee;">${a.isLead ? "Lead" : ""}</td>
       <td style="padding:8px 4px;border-bottom:1px solid #eee;">${escHtml(a.firstName)} ${escHtml(a.lastName)}</td>
       <td style="padding:8px 4px;border-bottom:1px solid #eee;">${escHtml(a.jobTitle)}</td>
       <td style="padding:8px 4px;border-bottom:1px solid #eee;">${escHtml(a.company)}</td>
       <td style="padding:8px 4px;border-bottom:1px solid #eee;">${escHtml(a.workEmail)}</td>
-      <td style="padding:8px 4px;border-bottom:1px solid #eee;">${a.phone ? escHtml(a.phone) : "Not provided"}</td>
+      <td style="padding:8px 4px;border-bottom:1px solid #eee;">${a.phone ? escHtml(a.phone) : "-"}</td>
     </tr>`,
     )
     .join("");
@@ -467,7 +507,7 @@ async function buildConfirmationEmailHtml(
       ? `${process.env.APP_BASE_URL || "https://register.hranalyticssummit.com"}/manage/${booking.managementToken}/billing`
       : "";
   const billingEditLinkHtml = billingEditUrl
-    ? `<p style="margin:14px 0 0;font-size:14px;"><a href="${billingEditUrl}" style="color:#E74F3E;font-weight:600;text-decoration:underline;">${booking.poNumber ? "Update PO number or billing details" : "Add a PO number or update billing details"}</a></p>`
+    ? `<p style="margin:14px 0 0;font-size:14px;"><a href="${billingEditUrl}" style="color:#e74f3e;font-weight:600;text-decoration:underline;">${booking.poNumber ? "Update PO number or billing details" : "Add PO number or update billing"}</a></p>`
     : "";
   // Inline form: leading <br> renders as a new line both inside the info-box
   // (where neighbouring fields use <br> separators) and in the standalone
@@ -477,23 +517,37 @@ async function buildConfirmationEmailHtml(
     : "";
 
   const invoicePaymentButtonHtml = booking.stripeInvoicePaymentUrl
-    ? `<p style="margin:24px 0;text-align:center;"><a href="${booking.stripeInvoicePaymentUrl}" style="display:inline-block;background:#E74F3E;color:#fff;padding:12px 28px;text-decoration:none;font-weight:bold;font-size:15px;border-radius:300px;">Download invoice / pay online</a></p>`
+    ? `<p style="margin-top:16px;"><a href="${booking.stripeInvoicePaymentUrl}" style="display:inline-block;background:#e74f3e;color:#fff;padding:12px 28px;text-decoration:none;font-weight:bold;font-size:15px;">Pay invoice online</a></p>`
     : "";
 
-  // "How invoicing works" help block — only rendered for invoice bookings.
+  const invoiceConfirmationHtml =
+    booking.paymentMethod === "invoice"
+      ? `<div style="margin:20px 0;padding:16px 20px;background:#fff4f1;border:1px solid #e2e8f0;border-radius:6px;">
+      <p style="margin:0 0 8px;font-size:15px;font-weight:700;color:#000000;">Invoice issued</p>
+      <p style="margin:0 0 10px;font-size:14px;color:#444;line-height:1.6;">Your registration is confirmed and the invoice has been emailed to <strong>${escHtml(booking.billingEmail || "the billing contact")}</strong>.</p>
+      <p style="margin:0 0 10px;font-size:14px;color:#444;line-height:1.6;">The invoice email includes supplier details, bank information, payment instructions and a secure Stripe payment link. Your finance team can settle the invoice by bank transfer or through Stripe.</p>
+      <p style="margin:0 0 10px;font-size:14px;color:#444;line-height:1.6;">Need to add a PO number later? Use the secure billing link in your confirmation email. Once updated, we will automatically re-issue the invoice with the PO included.</p>
+      <p style="margin:0;font-size:13px;color:#666;line-height:1.5;">If the billing contact does not see the invoice within a few minutes, please ask them to check their junk or spam folder.</p>
+    </div>`
+      : "";
+
+  const emailDeliveryReminderHtml =
+    '<p style="font-size:13px;color:#666;line-height:1.5;">If the email does not arrive within a few minutes, please check your junk or spam folder.</p>';
+
+  // "How invoicing works" help block - only rendered for invoice bookings.
   // Pulls admin-editable copy from event_settings (falls back to built-in
   // default) and renders a collapsed-style info card directly in the email.
   const invoiceHelpHtml =
     booking.paymentMethod === "invoice"
-      ? `<div style="margin:20px 0;padding:16px 20px;background:#FCFBFA;border:1px solid #DEDDDC;border-radius:6px;">
-      <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:#221D1B;">How invoicing works</p>
+      ? `<div style="margin:20px 0;padding:16px 20px;background:#fff4f1;border:1px solid #e2e8f0;border-radius:6px;">
+      <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:#000000;">How invoicing works</p>
       ${renderInvoiceHelpHtml(settings.invoiceHelpContent || DEFAULT_INVOICE_HELP_CONTENT)}
     </div>`
       : "";
 
   const orderRef = booking.orderReference || `#${booking.id}`;
 
-  // Standalone promo summary block — surfaced in the email body whenever a
+  // Standalone promo summary block - surfaced in the email body whenever a
   // promo code reduced the total, so customers can see exactly which code was
   // applied and how much they saved without having to open the attached PDF.
   const promoSummaryHtml =
@@ -511,6 +565,26 @@ async function buildConfirmationEmailHtml(
       .from(emailTemplatesTable)
       .where(eq(emailTemplatesTable.type, "confirmation"));
 
+    if (!dbTemplate || isApprovedEmailDesign(dbTemplate.htmlBody)) {
+      return renderApprovedEmail(
+        dbTemplate || approvedEmailTemplates.confirmation,
+        confirmationDesignVars({
+          booking,
+          attendees,
+          lead,
+          settings,
+          documents,
+          calendarHtml: getCalendarPlaceholders(settings).calendarLinks,
+          invoiceHelpHtml: renderInvoiceHelpHtml(
+            settings.invoiceHelpContent || DEFAULT_INVOICE_HELP_CONTENT,
+          ),
+          appBaseUrl: process.env.APP_BASE_URL,
+        }),
+        settings,
+        { "{{firstName}}": lead.firstName, "{{orderReference}}": orderRef },
+        community,
+      );
+    }
     if (dbTemplate) {
       // Body vars: user-controlled values are HTML-escaped; pre-built HTML
       // fragments (calendar links, attendees table, manage-link section,
@@ -535,7 +609,9 @@ async function buildConfirmationEmailHtml(
         "{{promoSummary}}": promoSummaryHtml,
         "{{promoCode}}": escHtml(booking.promoCode || ""),
         "{{promoDiscount}}": promoDiscount > 0 ? formatCurrency(promoDiscount) : "",
+        "{{invoiceConfirmation}}": invoiceConfirmationHtml,
         "{{invoiceHelp}}": invoiceHelpHtml,
+        "{{emailDeliveryReminder}}": emailDeliveryReminderHtml,
       };
       const calPh = getCalendarPlaceholders(settings);
       vars["{{eventCalendarLinks}}"] = calPh.eventCalendarLinks;
@@ -548,7 +624,7 @@ async function buildConfirmationEmailHtml(
       vars["{{socialOutlookCalendarUrl}}"] = calPh.socialOutlookCalendarUrl;
       vars["{{socialIcsCalendarUrl}}"] = calPh.socialIcsCalendarUrl;
 
-      // Subject is a plain-text email header — must use raw values, not
+      // Subject is a plain-text email header - must use raw values, not
       // HTML-escaped ones, otherwise users see literal "&amp;" in their inbox.
       const subjectVars: Record<string, string> = {
         "{{firstName}}": lead.firstName,
@@ -574,7 +650,7 @@ async function buildConfirmationEmailHtml(
         const fallbackBlock =
           `\n<div style="margin:18px 0;padding:14px 18px;background:#fdf3f1;border:1px solid #f3c8c1;border-radius:6px;">` +
           `<p style="margin:0;font-size:14px;font-weight:600;color:#333;">Need a PO number on your invoice?</p>` +
-          `<p style="margin:6px 0 0;font-size:13px;color:#555;">Add or update your PO number and billing details from the secure self-service link below. We will email a revised invoice with the PO included.</p>` +
+          `<p style="margin:6px 0 0;font-size:13px;color:#555;">Add or update your PO number and billing details from the secure self-service link below - we'll re-issue the invoice automatically.</p>` +
           billingEditLinkHtml +
           `</div>`;
         const extraPo =
@@ -582,7 +658,7 @@ async function buildConfirmationEmailHtml(
             ? poNumberHtml
             : "";
         const insert = extraPo + fallbackBlock;
-        // Detect </body> presence first — `.replace()` always returns a truthy
+        // Detect </body> presence first - `.replace()` always returns a truthy
         // string even on no match, so `||` cannot be used as a fallback signal.
         if (/<\/body>/i.test(body)) {
           body = body.replace(/<\/body>/i, `${insert}</body>`);
@@ -598,6 +674,26 @@ async function buildConfirmationEmailHtml(
           body = body.replace(/<\/body>/i, `${invoiceHelpHtml}</body>`);
         } else {
           body += invoiceHelpHtml;
+        }
+      }
+      // Older DB templates may not include the invoice confirmation or delivery
+      // reminder placeholders. Append safe customer guidance without changing
+      // the underlying invoice or email delivery flow.
+      const shouldAppendInvoiceConfirmation =
+        invoiceConfirmationHtml &&
+        !body.includes("{{invoiceConfirmation}}") &&
+        !body.includes("Invoice issued");
+      const shouldAppendEmailReminder =
+        !body.includes("{{emailDeliveryReminder}}") &&
+        !body.toLowerCase().includes("junk or spam folder");
+      const customerGuidanceInsert =
+        (shouldAppendInvoiceConfirmation ? invoiceConfirmationHtml : "") +
+        (shouldAppendEmailReminder ? emailDeliveryReminderHtml : "");
+      if (customerGuidanceInsert) {
+        if (/<\/body>/i.test(body)) {
+          body = body.replace(/<\/body>/i, `${customerGuidanceInsert}</body>`);
+        } else {
+          body += customerGuidanceInsert;
         }
       }
       // If the DB template predates the new promo placeholders, append the
@@ -627,12 +723,12 @@ async function buildConfirmationEmailHtml(
       }
 
       return {
-        html: wrapInBrandedLayout(body, settings),
+        html: wrapInBrandedLayout(body + community, settings),
         subject,
       };
     }
   } catch (err) {
-    logger.warn({ err }, "Could not load confirmation template from DB — using hardcoded fallback");
+    logger.warn({ err }, "Could not load confirmation template from DB - using hardcoded fallback");
   }
 
   // Fallback: hardcoded template
@@ -654,19 +750,20 @@ async function buildConfirmationEmailHtml(
       <strong>Venue:</strong> ${escHtml(settings.eventVenue)}, ${escHtml(settings.eventVenuePostcode)}
     </div>
     <h3 style="margin-top:28px;margin-bottom:12px;color:#000;">Update Attendee Details Anytime</h3>
-    <p style="margin:0 0 16px;color:#444;line-height:1.6;">You have a secure self-service link to manage all your attendee information. You can fill in placeholder passes, update existing details and add dietary requirements without logging in. Need to share registration with colleagues? Forward them the link to enter their own details.</p>
+    <p style="margin:0 0 16px;color:#444;line-height:1.6;">You have a secure self-service link to manage all your attendee information. You can fill in placeholder seats, update existing details, add dietary requirements - all without logging in. Need to share registration with colleagues? Forward them the link to enter their own details.</p>
     ${managementLinkHtml}
     <p>A PDF VAT receipt is attached to this email for your records.</p>
+    ${invoiceConfirmationHtml}
     ${invoicePaymentButtonHtml}
     ${billingEditLinkHtml}
     ${invoiceHelpHtml}
-    <p>If the email does not arrive within a few minutes, please check your junk or spam folder.</p>
+    ${emailDeliveryReminderHtml}
     <p>We look forward to seeing you at the ${settings.eventName || "HR Analytics Summit"}!</p>
   `;
 
   return {
-    html: wrapInBrandedLayout(fallbackBody, settings),
-    subject: `Booking Confirmed: ${settings.eventName || "HR Analytics Summit"} (${orderRef})`,
+    html: wrapInBrandedLayout(fallbackBody + community, settings),
+    subject: `Booking Confirmed - ${settings.eventName || "HR Analytics Summit"} (${orderRef})`,
   };
 }
 
@@ -695,44 +792,31 @@ export async function sendConfirmationAndReceiptEmail(bookingId: number): Promis
     return false;
   }
 
-  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
-    booking,
-    attendees,
-    lead,
-    settings,
-  );
-
-  let archivedReceipt: { buffer: Buffer; filename: string; contentType: string } | null = null;
-  try {
-    archivedReceipt = await saveReceiptDocumentForBooking(booking, attendees);
-  } catch (err) {
-    logger.error({ err, bookingId }, "Failed to archive receipt PDF for confirmation email");
-  }
-
   let pdfBuffer: Buffer | null = null;
   let pdfFilename = `receipt-${booking.orderReference || bookingId}.pdf`;
+  let pdfIsReceipt = true;
   const stripeInvoicePdfUrl = booking.stripeInvoicePdfUrl;
   if (stripeInvoicePdfUrl) {
     try {
       pdfBuffer = await downloadHttpsPdf(stripeInvoicePdfUrl);
       if (pdfBuffer) {
         pdfFilename = `invoice-${booking.orderReference || bookingId}.pdf`;
+        pdfIsReceipt = false;
       }
     } catch (err) {
-      logger.warn({ err }, "Could not download Stripe PDF — falling back to custom receipt");
+      logger.warn({ err }, "Could not download Stripe PDF - falling back to custom receipt");
     }
   }
   if (!pdfBuffer) {
-    pdfBuffer = archivedReceipt?.buffer ?? null;
-    pdfFilename = archivedReceipt?.filename ?? pdfFilename;
-    if (!pdfBuffer) {
-      try {
-        pdfBuffer = await generatePdfReceipt(booking, attendees);
-      } catch (err) {
-        logger.error({ err }, "Failed to generate PDF receipt");
-      }
+    try {
+      pdfBuffer = await generateReceiptPdfForBooking(booking, attendees);
+      pdfIsReceipt = true;
+    } catch (err) {
+      logger.error({ err }, "Failed to generate PDF receipt");
     }
   }
+
+  await archivePaidReceiptForEmail(booking, attendees, pdfBuffer, pdfFilename, pdfIsReceipt);
 
   const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [];
   if (pdfBuffer) {
@@ -746,6 +830,14 @@ export async function sendConfirmationAndReceiptEmail(bookingId: number): Promis
       contentType: "application/pdf",
     });
   }
+
+  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
+    booking,
+    attendees,
+    lead,
+    settings,
+    attachments,
+  );
 
   const confirmSent = await sendMail({
     to: lead.workEmail,
@@ -773,7 +865,7 @@ export async function sendConfirmationAndReceiptEmail(bookingId: number): Promis
 /**
  * Send the per-attendee welcome email to every confirmed (non-TBC) attendee
  * on a booking. Returns true only if EVERY welcome email was accepted by SMTP
- * — partial success returns false so the booking-confirmation helper retries
+ * - partial success returns false so the booking-confirmation helper retries
  * the whole batch on the next webhook replay (welcomes are deduped per
  * recipient by sendWelcomeEmail's own once-per-attendee guard).
  */
@@ -817,57 +909,43 @@ export async function sendBookingEmails(bookingId: number): Promise<void> {
     return;
   }
 
-  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
-    booking,
-    attendees,
-    lead,
-    settings,
-  );
-
-  let archivedReceipt: { buffer: Buffer; filename: string; contentType: string } | null = null;
-  try {
-    archivedReceipt = await saveReceiptDocumentForBooking(booking, attendees);
-  } catch (err) {
-    logger.error({ err, bookingId }, "Failed to archive receipt PDF for booking email");
-  }
-
   // Prefer Stripe invoice PDF, then fall back to our custom receipt
   let pdfBuffer: Buffer | null = null;
   let pdfFilename = `receipt-${booking.orderReference || bookingId}.pdf`;
+  let pdfIsReceipt = true;
   const stripeInvoicePdfUrl = booking.stripeInvoicePdfUrl;
   if (stripeInvoicePdfUrl) {
     try {
       pdfBuffer = await downloadHttpsPdf(stripeInvoicePdfUrl);
       if (pdfBuffer) {
         pdfFilename = `invoice-${booking.orderReference || bookingId}.pdf`;
+        pdfIsReceipt = false;
         logger.info(
           { bookingId, sizeBytes: pdfBuffer.length },
           "Using Stripe invoice PDF for email attachment",
         );
       } else {
-        logger.warn({ bookingId }, "Stripe PDF not available — falling back to custom receipt");
+        logger.warn({ bookingId }, "Stripe PDF not available - falling back to custom receipt");
       }
     } catch (err) {
-      logger.warn({ err }, "Could not download Stripe PDF — falling back to custom receipt");
+      logger.warn({ err }, "Could not download Stripe PDF - falling back to custom receipt");
     }
   }
   if (!pdfBuffer) {
-    pdfBuffer = archivedReceipt?.buffer ?? null;
-    pdfFilename = archivedReceipt?.filename ?? pdfFilename;
-    if (!pdfBuffer) {
-      try {
-        pdfBuffer = await generatePdfReceipt(booking, attendees);
-      } catch (err) {
-        logger.error({ err }, "Failed to generate PDF receipt");
-      }
-    }
-    if (pdfBuffer) {
-      logger.info(
-        { bookingId, sizeBytes: pdfBuffer.length, source: archivedReceipt ? "archive" : "direct" },
-        "Using custom PDF receipt for email attachment",
-      );
+    try {
+      pdfBuffer = await generateReceiptPdfForBooking(booking, attendees);
+      pdfIsReceipt = true;
+      if (pdfBuffer)
+        logger.info(
+          { bookingId, sizeBytes: pdfBuffer.length },
+          "Using custom PDF receipt for email attachment",
+        );
+    } catch (err) {
+      logger.error({ err }, "Failed to generate PDF receipt");
     }
   }
+
+  await archivePaidReceiptForEmail(booking, attendees, pdfBuffer, pdfFilename, pdfIsReceipt);
 
   const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [];
   if (pdfBuffer) {
@@ -881,6 +959,14 @@ export async function sendBookingEmails(bookingId: number): Promise<void> {
       contentType: "application/pdf",
     });
   }
+
+  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
+    booking,
+    attendees,
+    lead,
+    settings,
+    attachments,
+  );
 
   const confirmSent = await sendMail({
     to: lead.workEmail,
@@ -937,29 +1023,6 @@ export async function sendReissuedInvoiceEmail(bookingId: number): Promise<void>
   const recipient = booking.billingEmail || lead.workEmail;
   const orderRef = booking.orderReference || `#${bookingId}`;
 
-  // Build the standard confirmation body but prepend a re-issue notice banner
-  const { html: bodyHtml, subject: baseSubject } = await buildConfirmationEmailHtml(
-    booking,
-    attendees,
-    lead,
-    settings,
-  );
-
-  const reissueBanner = `
-    <div style="background:#fff8f7;border:2px solid #E74F3E;border-radius:6px;padding:18px 22px;margin:0 0 20px;">
-      <p style="margin:0 0 6px;font-size:15px;font-weight:700;color:#E74F3E;">Your revised invoice is ready</p>
-      <p style="margin:0;font-size:14px;color:#333;line-height:1.5;">
-        We have updated your billing details${booking.poNumber ? ` (including PO Number <strong style="font-family:monospace;">${escHtml(booking.poNumber)}</strong>)` : ""} and emailed a revised invoice with the latest details. The previous invoice has been voided. The latest invoice PDF is attached and a payment link is below. If the updated invoice email does not arrive within a few minutes, please check your junk or spam folder.
-      </p>
-    </div>`;
-  // Inject the banner just after the opening branded layout container if
-  // present. `.replace()` always returns a truthy string, so we explicitly
-  // check whether the marker exists before deciding where to put the banner.
-  const containerRe = /(<div class="container"[^>]*>)/i;
-  const html = containerRe.test(bodyHtml)
-    ? bodyHtml.replace(containerRe, `$1${reissueBanner}`)
-    : reissueBanner + bodyHtml;
-
   let pdfBuffer: Buffer | null = null;
   const pdfFilename = `invoice-${booking.orderReference || bookingId}.pdf`;
   if (booking.stripeInvoicePdfUrl) {
@@ -971,7 +1034,7 @@ export async function sendReissuedInvoiceEmail(bookingId: number): Promise<void>
   }
   if (!pdfBuffer) {
     try {
-      pdfBuffer = await generatePdfReceipt(booking, attendees);
+      pdfBuffer = await generateReceiptPdfForBooking(booking, attendees);
     } catch (err) {
       logger.warn({ err }, "Failed to generate fallback PDF for re-issued invoice");
     }
@@ -980,15 +1043,33 @@ export async function sendReissuedInvoiceEmail(bookingId: number): Promise<void>
   if (pdfBuffer)
     attachments.push({ filename: pdfFilename, content: pdfBuffer, contentType: "application/pdf" });
 
+  const { html: bodyHtml } = await buildConfirmationEmailHtml(
+    booking,
+    attendees,
+    lead,
+    settings,
+    attachments,
+    false,
+  );
+  const reissueBanner = `<div style="background:#fff4f1;border:1px solid #e2e8f0;padding:18px 22px;">
+    <p style="margin:0 0 6px;font-size:16px;font-weight:bold;color:#e74f3e;">Your invoice has been re-issued</p>
+    <p style="margin:0;font-size:14px;line-height:1.6;">We have updated your billing details${booking.poNumber ? ` (including PO number <strong>${escHtml(booking.poNumber)}</strong>)` : ""} and issued a fresh invoice. The previous invoice has been voided.${pdfBuffer ? " The latest invoice PDF is attached." : " Please contact the event team if you need a copy of the invoice."}</p>
+  </div>`;
+  const html = isApprovedEmailDesign(bodyHtml)
+    ? bodyHtml.replace(
+        "<!-- hras-transactional-v2 -->",
+        `<!-- hras-transactional-v2 -->${emailSection(reissueBanner)}`,
+      )
+    : bodyHtml.replace('<div class="content">', `<div class="content">${reissueBanner}`);
+
   const sent = await sendMail({
     to: recipient,
-    subject: `Updated Invoice: ${settings.eventName || "HR Analytics Summit"} (${orderRef})`,
+    subject: `Updated Invoice - ${settings.eventName || "HR Analytics Summit"} (${orderRef})`,
     html,
     attachments,
     fromName: settings.fromName,
     fromEmail: settings.fromEmail,
   });
-  void baseSubject;
   await logEmail(
     bookingId,
     recipient,
@@ -1021,13 +1102,6 @@ export async function resendConfirmationAndReceipt(
     return null;
   }
 
-  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
-    booking,
-    attendees,
-    lead,
-    settings,
-  );
-
   // Prefer Stripe invoice PDF, then fall back to custom receipt
   let pdfBuffer: Buffer | null = null;
   let pdfFilename = `receipt-${booking.orderReference || bookingId}.pdf`;
@@ -1044,25 +1118,23 @@ export async function resendConfirmationAndReceipt(
       } else {
         logger.warn(
           { bookingId },
-          "Stripe PDF not available for resend — falling back to custom receipt",
+          "Stripe PDF not available for resend - falling back to custom receipt",
         );
       }
     } catch (err) {
       logger.warn(
         { err },
-        "Could not download Stripe PDF for resend — falling back to custom receipt",
+        "Could not download Stripe PDF for resend - falling back to custom receipt",
       );
     }
   }
   if (!pdfBuffer) {
     try {
-      const receipt = await getOrCreateReceiptDocumentForBooking(bookingId);
-      pdfBuffer = receipt?.buffer ?? null;
-      pdfFilename = receipt?.filename ?? pdfFilename;
+      pdfBuffer = await generateReceiptPdfForBooking(booking, attendees);
       if (pdfBuffer)
         logger.info(
           { bookingId, sizeBytes: pdfBuffer.length },
-          "Using archived PDF receipt for resend",
+          "Using custom PDF receipt for resend",
         );
     } catch (err) {
       logger.error({ err }, "Failed to generate PDF for resend");
@@ -1083,6 +1155,15 @@ export async function resendConfirmationAndReceipt(
   }
 
   const recipient = booking.billingEmail || lead.workEmail;
+  const { html: confirmationHtml, subject: confirmationSubject } = await buildConfirmationEmailHtml(
+    booking,
+    attendees,
+    lead,
+    settings,
+    attachments,
+    namedRegistrationRecipient(recipient, attendees),
+  );
+
   const sent = await sendMail({
     to: recipient,
     subject: confirmationSubject,
@@ -1107,16 +1188,9 @@ export async function resendConfirmationAndReceipt(
 
 export async function sendOrganiserNotification(bookingId: number): Promise<boolean> {
   const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, bookingId));
-  // Booking not found means nothing to retry; treat as a terminal success so the
+  // Booking not found nothing to retry; treat as a terminal success so the
   // delivery flag isn't left flapping forever.
   if (!booking) return true;
-
-  const settings = await getEventSettings();
-  const attendees = await db
-    .select()
-    .from(attendeesTable)
-    .where(eq(attendeesTable.bookingId, bookingId));
-  const lead = attendees.find((a) => a.isLead) || attendees[0];
 
   const storedEmails = await db
     .select()
@@ -1138,9 +1212,16 @@ export async function sendOrganiserNotification(bookingId: number): Promise<bool
     return true;
   }
 
+  const settings = await getEventSettings();
+  const attendees = await db
+    .select()
+    .from(attendeesTable)
+    .where(eq(attendeesTable.bookingId, bookingId));
+  const lead = attendees.find((a) => a.isLead) || attendees[0];
+
   const passLabels: Record<string, string> = {
     single: "People & Workforce Pass",
-    team: "Team Pass (3 passes)",
+    team: "Team Pass (3 seats)",
     business: "Business Pass",
   };
 
@@ -1154,17 +1235,17 @@ export async function sendOrganiserNotification(bookingId: number): Promise<bool
     .map(
       (a, i) => `
     <tr style="background:${i % 2 === 0 ? "#f9f9f9" : "#fff"}">
-      <td style="padding:8px 10px;border:1px solid #e5e5e5">${escHtml(a.firstName)} ${escHtml(a.lastName)}${a.isLead ? ' <span style="font-size:11px;color:#E74F3E;font-weight:bold">(Buyer)</span>' : ""}</td>
+      <td style="padding:8px 10px;border:1px solid #e5e5e5">${escHtml(a.firstName)} ${escHtml(a.lastName)}${a.isLead ? ' <span style="font-size:11px;color:#e74f3e;font-weight:bold">(Buyer)</span>' : ""}</td>
       <td style="padding:8px 10px;border:1px solid #e5e5e5">${escHtml(a.workEmail)}</td>
-      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.phone ? escHtml(a.phone) : "Not provided"}</td>
-      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.jobTitle ? escHtml(a.jobTitle) : "Not provided"}</td>
-      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.company ? escHtml(a.company) : "Not provided"}</td>
+      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.phone ? escHtml(a.phone) : "-"}</td>
+      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.jobTitle ? escHtml(a.jobTitle) : "-"}</td>
+      <td style="padding:8px 10px;border:1px solid #e5e5e5">${a.company ? escHtml(a.company) : "-"}</td>
     </tr>
   `,
     )
     .join("");
 
-  const defaultCompleteSubject = `New Registration: {{orderReference}}, {{firstName}} {{lastName}}`;
+  const defaultCompleteSubject = `New Registration: {{orderReference}} - {{firstName}} {{lastName}}`;
   const subjectTemplate = settings.notifyCompleteSubject || defaultCompleteSubject;
   const subject = applySubjectVars(subjectTemplate, {
     orderReference: booking.orderReference || `#${bookingId}`,
@@ -1185,18 +1266,18 @@ export async function sendOrganiserNotification(bookingId: number): Promise<bool
       <tr><td style="padding:7px 0;color:#666;width:180px;border-bottom:1px solid #f0f0f0">Order Reference</td><td style="border-bottom:1px solid #f0f0f0"><strong style="font-family:monospace">${escHtml(booking.orderReference || `#${bookingId}`)}</strong></td></tr>
       <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Pass Type</td><td style="border-bottom:1px solid #f0f0f0">${passLabels[booking.passType] || booking.passType}</td></tr>
       <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Quantity</td><td style="border-bottom:1px solid #f0f0f0">${booking.quantity} ${booking.quantity === 1 ? "pass" : "passes"}</td></tr>
-      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Payment Method</td><td style="border-bottom:1px solid #f0f0f0">${booking.paymentMethod === "card" ? "Credit/Debit Card" : booking.paymentMethod === "invoice" ? "Invoice" : "Not provided"}</td></tr>
+      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Payment Method</td><td style="border-bottom:1px solid #f0f0f0">${booking.paymentMethod === "card" ? "Credit/Debit Card" : booking.paymentMethod === "invoice" ? "Invoice" : "-"}</td></tr>
       <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Status</td><td style="border-bottom:1px solid #f0f0f0"><strong style="color:${booking.status === "paid" ? "#16a34a" : "#d97706"}">${booking.status === "paid" ? "Paid" : booking.status === "invoiced" ? "Invoiced (Awaiting Payment)" : escHtml(booking.status)}</strong></td></tr>
       ${booking.promoCode ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Promo Code</td><td style="border-bottom:1px solid #f0f0f0">${escHtml(booking.promoCode)}</td></tr>` : ""}
     </table>
 
     <h3 style="margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:0.05em;color:#888">Pricing</h3>
     <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:24px">
-      <tr><td style="padding:7px 0;color:#666;width:180px;border-bottom:1px solid #f0f0f0">Base Subtotal</td><td style="border-bottom:1px solid #f0f0f0">£${subtotal.toFixed(2)}</td></tr>
-      ${groupDiscount > 0 ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Group Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#E74F3E">-£${groupDiscount.toFixed(2)}</td></tr>` : ""}
-      ${promoDiscount > 0 ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Promo Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#E74F3E">-£${promoDiscount.toFixed(2)}</td></tr>` : ""}
-      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">VAT (20%)</td><td style="border-bottom:1px solid #f0f0f0">£${vat.toFixed(2)}</td></tr>
-      <tr><td style="padding:7px 0;font-weight:bold;border-bottom:1px solid #f0f0f0">Total</td><td style="border-bottom:1px solid #f0f0f0"><strong>£${total.toFixed(2)}</strong></td></tr>
+      <tr><td style="padding:7px 0;color:#666;width:180px;border-bottom:1px solid #f0f0f0">Base Subtotal</td><td style="border-bottom:1px solid #f0f0f0">&pound;${subtotal.toFixed(2)}</td></tr>
+      ${groupDiscount > 0 ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Group Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#e74f3e">-&pound;${groupDiscount.toFixed(2)}</td></tr>` : ""}
+      ${promoDiscount > 0 ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Promo Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#e74f3e">-&pound;${promoDiscount.toFixed(2)}</td></tr>` : ""}
+      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">VAT (20%)</td><td style="border-bottom:1px solid #f0f0f0">&pound;${vat.toFixed(2)}</td></tr>
+      <tr><td style="padding:7px 0;font-weight:bold;border-bottom:1px solid #f0f0f0">Total</td><td style="border-bottom:1px solid #f0f0f0"><strong>&pound;${total.toFixed(2)}</strong></td></tr>
     </table>
 
     ${
@@ -1205,8 +1286,8 @@ export async function sendOrganiserNotification(bookingId: number): Promise<bool
     <h3 style="margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:0.05em;color:#888">Billing Details</h3>
     <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:24px">
       <tr><td style="padding:7px 0;color:#666;width:180px;border-bottom:1px solid #f0f0f0">Billing Contact</td><td style="border-bottom:1px solid #f0f0f0">${escHtml(booking.billingName)}</td></tr>
-      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Company</td><td style="border-bottom:1px solid #f0f0f0">${booking.billingCompany ? escHtml(booking.billingCompany) : "Not provided"}</td></tr>
-      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Invoice Email</td><td style="border-bottom:1px solid #f0f0f0">${booking.billingEmail ? escHtml(booking.billingEmail) : "Not provided"}</td></tr>
+      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Company</td><td style="border-bottom:1px solid #f0f0f0">${booking.billingCompany ? escHtml(booking.billingCompany) : "-"}</td></tr>
+      <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Invoice Email</td><td style="border-bottom:1px solid #f0f0f0">${booking.billingEmail ? escHtml(booking.billingEmail) : "-"}</td></tr>
       <tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Address</td><td style="border-bottom:1px solid #f0f0f0">${(() => {
         if (booking.billingAddressLine1) {
           const cityRegion =
@@ -1224,7 +1305,7 @@ export async function sendOrganiserNotification(bookingId: number): Promise<bool
             .map((s) => escHtml(s))
             .join("<br>");
         }
-        return escHtml(booking.billingAddress || "Not provided").replace(/\n/g, "<br>");
+        return escHtml(booking.billingAddress || "-").replace(/\n/g, "<br>");
       })()}</td></tr>
       ${booking.billingPhone ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">Contact Phone</td><td style="border-bottom:1px solid #f0f0f0">${escHtml(booking.billingPhone)}</td></tr>` : ""}
       ${booking.billingVatNumber ? `<tr><td style="padding:7px 0;color:#666;border-bottom:1px solid #f0f0f0">VAT Number</td><td style="border-bottom:1px solid #f0f0f0">${escHtml(booking.billingVatNumber)}</td></tr>` : ""}
@@ -1303,7 +1384,7 @@ export type BillingEditChange = {
 /**
  * Build a list of {field, label, before, after} change descriptors for the
  * billing-edit notification. Only fields that actually changed are returned.
- * Empty/null values render as "—" in the email so organisers can see when a
+ * Empty/null values render as "-" in the email so organisers can see when a
  * customer cleared a field.
  */
 export function diffBillingFields(
@@ -1349,7 +1430,7 @@ export async function sendBillingEditNotification(
   changes: BillingEditChange[],
 ): Promise<boolean> {
   if (changes.length === 0) {
-    logger.info({ bookingId }, "Billing edit notification skipped — no field changes detected");
+    logger.info({ bookingId }, "Billing edit notification skipped - no field changes detected");
     return true;
   }
 
@@ -1369,7 +1450,7 @@ export async function sendBillingEditNotification(
   if (recipients.length === 0) {
     logger.info(
       { bookingId },
-      "No notification recipients configured — skipping billing edit notification",
+      "No notification recipients configured - skipping billing edit notification",
     );
     return true;
   }
@@ -1395,7 +1476,7 @@ export async function sendBillingEditNotification(
 
   const renderVal = (v: string | null): string =>
     v === null
-      ? `<span style="color:#999">Not provided</span>`
+      ? `<span style="color:#999">-</span>`
       : `<span style="font-family:monospace">${escHtml(v)}</span>`;
 
   const changesRows = changes
@@ -1409,7 +1490,7 @@ export async function sendBillingEditNotification(
     )
     .join("");
 
-  const subject = `Billing details updated: ${orderRef}${lead ? `, ${lead.firstName} ${lead.lastName}` : ""}`;
+  const subject = `Billing details updated: ${orderRef}${lead ? ` - ${lead.firstName} ${lead.lastName}` : ""}`;
 
   const html = wrapInBrandedLayout(
     `
@@ -1479,12 +1560,20 @@ export async function sendIncompleteFormNotification(bookingId: number): Promise
   const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, bookingId));
   if (!booking) return;
 
-  const recipients = await getIncompleteNotificationEmails();
+  const storedEmails = await db
+    .select()
+    .from(notificationEmailsTable)
+    .orderBy(notificationEmailsTable.createdAt);
+
+  const recipients = sanitizeRecipients([
+    ...storedEmails.filter((e) => e.notifyIncomplete).map((e) => e.email),
+    process.env.ORGANISER_EMAIL,
+  ]);
 
   if (recipients.length === 0) {
     logger.info(
       { bookingId },
-      "No notification recipients configured — skipping incomplete form notification",
+      "No notification recipients configured - skipping incomplete form notification",
     );
     return;
   }
@@ -1497,9 +1586,9 @@ export async function sendIncompleteFormNotification(bookingId: number): Promise
   if (!lead) return;
 
   const passLabels: Record<string, string> = {
-    single: "People & Workforce Pass",
-    team: "Team Pass (3 passes)",
-    business: "Business Pass",
+    single: "People & Workforce Pass (Employer-side attendee)",
+    team: "Team Pass (3 seats)",
+    business: "Business Pass (Commercial attendee)",
   };
 
   const submittedAt = booking.updatedAt || booking.createdAt;
@@ -1520,8 +1609,8 @@ export async function sendIncompleteFormNotification(bookingId: number): Promise
     ["First Name", lead.firstName],
     ["Last Name", lead.lastName],
     ["Email", lead.workEmail],
-    ["Company", lead.company || "Not provided"],
-    ["Job Title", lead.jobTitle || "Not provided"],
+    ["Company", lead.company || "-"],
+    ["Job Title", lead.jobTitle || "-"],
     ["Pass Type", passLabels[booking.passType] || booking.passType],
     ["Quantity", String(booking.quantity)],
     ["Submitted At", submittedAtStr],
@@ -1539,7 +1628,7 @@ export async function sendIncompleteFormNotification(bookingId: number): Promise
     .join("");
 
   const settings = await getEventSettings();
-  const defaultIncompleteSubject = `Incomplete Registration: {{firstName}} {{lastName}}, {{eventName}}`;
+  const defaultIncompleteSubject = `Incomplete Registration: {{firstName}} {{lastName}} - {{eventName}}`;
   const subject = applySubjectVars(settings.notifyIncompleteSubject || defaultIncompleteSubject, {
     firstName: lead.firstName,
     lastName: lead.lastName,
@@ -1564,7 +1653,7 @@ export async function sendIncompleteFormNotification(bookingId: number): Promise
                 Incomplete HR Analytics Summit Registration
               </h1>
               <p style="margin:0;font-size:14px;color:#64748b">
-                HR Analytics Summit &mdash; 3 Sep 2026, 155 Bishopsgate, London
+                ${escHtml(settings.eventName || "HR Analytics Summit")} | ${escHtml(settings.eventDate || "3 September 2026")}, ${escHtml(settings.eventVenue || "155 Bishopsgate, London")}
               </p>
             </td>
           </tr>
@@ -1672,37 +1761,13 @@ async function getOrganiserEmails(): Promise<string[]> {
   ]);
 }
 
-async function getIncompleteNotificationEmails(): Promise<string[]> {
-  const storedEmails = await db
-    .select()
-    .from(notificationEmailsTable)
-    .orderBy(notificationEmailsTable.createdAt);
-
-  const configuredEmails = new Set(storedEmails.map((e) => e.email.trim().toLowerCase()));
-  const legacyOrganiserEmail = process.env.ORGANISER_EMAIL?.trim();
-  const includeLegacyOrganiser =
-    legacyOrganiserEmail && !configuredEmails.has(legacyOrganiserEmail.toLowerCase());
-
-  return sanitizeRecipients([
-    ...storedEmails.filter((e) => e.notifyIncomplete).map((e) => e.email),
-    includeLegacyOrganiser ? legacyOrganiserEmail : undefined,
-  ]);
-}
-
 async function getCheckoutExpiredNotificationEmails(): Promise<string[]> {
   const storedEmails = await db
     .select()
     .from(notificationEmailsTable)
     .orderBy(notificationEmailsTable.createdAt);
-
-  const configuredEmails = new Set(storedEmails.map((e) => e.email.trim().toLowerCase()));
-  const legacyOrganiserEmail = process.env.ORGANISER_EMAIL?.trim();
-  const includeLegacyOrganiser =
-    legacyOrganiserEmail && !configuredEmails.has(legacyOrganiserEmail.toLowerCase());
-
   return sanitizeRecipients([
     ...storedEmails.filter((e) => e.notifyCheckoutExpired).map((e) => e.email),
-    includeLegacyOrganiser ? legacyOrganiserEmail : undefined,
   ]);
 }
 
@@ -1721,9 +1786,9 @@ function formatCalendarRangeLabel(start: Date, end: Date, tz: string): string {
       hour12: false,
       timeZone: tz,
     });
-    return `${dateFmt.format(start)}, ${timeFmt.format(start)} to ${timeFmt.format(end)}`;
+    return `${dateFmt.format(start)} - ${timeFmt.format(start)}-${timeFmt.format(end)}`;
   } catch {
-    return `${start.toUTCString()} to ${end.toUTCString()}`;
+    return `${start.toUTCString()} - ${end.toUTCString()}`;
   }
 }
 
@@ -1750,25 +1815,13 @@ function renderCalendarBlockHtml(opts: {
   return `
     <div style="margin:24px 0;">
       <h3 style="margin:0 0 8px;color:#000;">${opts.heading}</h3>
-      <div style="border:1px solid #DEDDDC;border-radius:6px;padding:18px 20px;margin:12px 0;background:#fff;">
+      <div style="border:1px solid #e2e8f0;border-radius:6px;padding:18px 20px;margin:12px 0;background:#fff;">
         <p style="margin:0 0 4px;font-weight:700;font-size:15px;color:#000;">${opts.title}</p>
         <p style="margin:0 0 14px;font-size:13px;color:#666;">${opts.subtitle}</p>
         <p style="margin:0;">
-          <a href="${opts.google}" style="display:inline-block;background:#E74F3E;color:#fff;padding:9px 18px;border-radius:300px;text-decoration:none;font-weight:600;font-size:13px;margin:4px 6px 4px 0;">Add to Google Calendar</a>
+          <a href="${opts.google}" style="display:inline-block;background:#e74f3e;color:#fff;padding:9px 18px;border-radius:300px;text-decoration:none;font-weight:600;font-size:13px;margin:4px 6px 4px 0;">Add to Google Calendar</a>
           <a href="${opts.outlook}" style="display:inline-block;background:#1a1a1a;color:#fff;padding:9px 18px;border-radius:300px;text-decoration:none;font-weight:600;font-size:13px;margin:4px 6px 4px 0;">Add to Outlook</a>
           <a href="${opts.icsUrl}" style="display:inline-block;background:#fff;color:#000;border:1px solid #000;padding:8px 18px;border-radius:300px;text-decoration:none;font-weight:600;font-size:13px;margin:4px 6px 4px 0;">Download .ics (Apple / other)</a>
-        </p>
-      </div>
-    </div>`;
-}
-
-function renderSocialTbcHtml(): string {
-  return `
-    <div style="margin:24px 0;">
-      <h3 style="margin:0 0 8px;color:#000;">Pre-event social</h3>
-      <div style="border:1px dashed #DEDDDC;border-radius:6px;padding:18px 20px;margin:12px 0;background:#FCFBFA;">
-        <p style="margin:0;font-size:14px;color:#444;line-height:1.5;">
-          Details to follow. We'll be in touch closer to the date with the time, venue, and an invite you can pop in your calendar.
         </p>
       </div>
     </div>`;
@@ -1804,14 +1857,14 @@ export function getCalendarPlaceholders(settings: EventSettings): CalendarPlaceh
     eventCalendarLinks = renderCalendarBlockHtml({
       heading: "Save the date",
       title: eventName,
-      subtitle: formatCalendarRangeLabel(start, end, tz) + (location ? `, ${location}` : ""),
+      subtitle: formatCalendarRangeLabel(start, end, tz) + (location ? ` - ${location}` : ""),
       google: googleCalendarUrl,
       outlook: outlookCalendarUrl,
       icsUrl: icsCalendarUrl,
     });
   }
 
-  let socialCalendarLinks = renderSocialTbcHtml();
+  let socialCalendarLinks = "";
   let socialGoogleCalendarUrl = "";
   let socialOutlookCalendarUrl = "";
   let socialIcsCalendarUrl = "";
@@ -1819,7 +1872,7 @@ export function getCalendarPlaceholders(settings: EventSettings): CalendarPlaceh
   if (settings.socialEnabled && settings.socialStartAt && settings.socialEndAt) {
     const start = new Date(settings.socialStartAt);
     const end = new Date(settings.socialEndAt);
-    const name = settings.socialName || "Pre-Event Social";
+    const name = settings.socialName || "Additional Networking Social";
     const ev: CalendarEvent = {
       uid: `event-settings-${settings.id}-social@hranalyticssummit.com`,
       title: name,
@@ -1833,11 +1886,11 @@ export function getCalendarPlaceholders(settings: EventSettings): CalendarPlaceh
     socialOutlookCalendarUrl = buildOutlookCalendarUrl(ev);
     socialIcsCalendarUrl = `${appBaseUrl}/api/calendar/social.ics`;
     socialCalendarLinks = renderCalendarBlockHtml({
-      heading: "Pre-event social",
+      heading: "Additional networking social",
       title: name,
       subtitle:
         formatCalendarRangeLabel(start, end, tz) +
-        (settings.socialVenue ? `, ${settings.socialVenue}` : ""),
+        (settings.socialVenue ? ` - ${settings.socialVenue}` : ""),
       google: socialGoogleCalendarUrl,
       outlook: socialOutlookCalendarUrl,
       icsUrl: socialIcsCalendarUrl,
@@ -1857,7 +1910,7 @@ export function getCalendarPlaceholders(settings: EventSettings): CalendarPlaceh
   };
 }
 
-// Backward-compat shim — returns combined block
+// Backward-compat shim - returns combined block
 export function buildCalendarLinksSection(settings: EventSettings): string {
   return getCalendarPlaceholders(settings).calendarLinks;
 }
@@ -1969,7 +2022,12 @@ export async function sendCommunitySocialEmail(
       personalised = personalised.replaceAll(key, value);
     }
 
-    const subject = template.subject.replaceAll("{{firstName}}", firstName || "there");
+    const subject = applySubjectVars(template.subject, {
+      firstName: firstName || "there",
+      eventName: settings.eventName || "HR Analytics Summit",
+      socialName:
+        settings.socialName || `${settings.eventName || "HR Analytics Summit"} Community Social`,
+    });
     const html = wrapInBrandedLayout(personalised, settings);
     const sent = await sendMail({
       to: toEmail,
@@ -2013,11 +2071,13 @@ export async function sendWelcomeEmail(
     const appBaseUrl = process.env.APP_BASE_URL || "https://register.hranalyticssummit.com";
 
     let manageLinkHtml = "";
+    let welcomeBooking: typeof bookingsTable.$inferSelect | null = null;
     if (bookingId) {
       const [booking] = await db
         .select()
         .from(bookingsTable)
         .where(eq(bookingsTable.id, bookingId));
+      welcomeBooking = booking ?? null;
       if (booking?.managementToken) {
         manageLinkHtml = buildManageLinkSection(`${appBaseUrl}/manage/${booking.managementToken}`);
       }
@@ -2040,15 +2100,52 @@ export async function sendWelcomeEmail(
       .replace(/\{\{socialOutlookCalendarUrl\}\}/g, calPh.socialOutlookCalendarUrl)
       .replace(/\{\{socialIcsCalendarUrl\}\}/g, calPh.socialIcsCalendarUrl);
 
-    const html = wrapInBrandedLayout(personalised, settings);
+    const community = registrationCommunity(
+      "welcome",
+      welcomeBooking?.orderReference,
+      settings.eventDate,
+    );
+    const leadSharingNotice = personalised.includes("Badge scanning and sponsor leads")
+      ? ""
+      : `<div class="info-box"><strong>Badge scanning and sponsor leads</strong><br>At the event, sponsors may scan the QR on your badge to save your name, job title, company and work email as a lead. The QR itself contains only an attendee reference. Scanning is optional. Contact the HR Analytics Summit team if you want your badge excluded from sponsor scanning.</div>`;
+    const designed = isApprovedEmailDesign(template.htmlBody)
+      ? renderApprovedEmail(
+          template,
+          welcomeDesignVars({
+            firstName,
+            settings,
+            booking: welcomeBooking,
+            calendarHtml: calPh.calendarLinks,
+            appBaseUrl,
+          }),
+          settings,
+          { "{{firstName}}": firstName },
+          community,
+        )
+      : null;
+    const html =
+      designed?.html ??
+      wrapInBrandedLayout(`${personalised}${leadSharingNotice}${community}`, settings);
 
     const sent = await sendMail({
       to: toEmail,
-      subject: template.subject,
+      subject: designed?.subject ?? template.subject,
       html,
       fromName: settings.fromName,
       fromEmail: settings.fromEmail,
     });
+
+    if (sent && bookingId) {
+      await db
+        .update(attendeesTable)
+        .set({ leadSharingNoticeAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(attendeesTable.bookingId, bookingId),
+            sql`lower(${attendeesTable.workEmail}) = ${toEmail.trim().toLowerCase()}`,
+          ),
+        );
+    }
 
     await logEmail(
       bookingId,
@@ -2102,7 +2199,7 @@ export async function sendAttendeeChangeNotification(
     if (recipients.length === 0) {
       logger.info(
         { bookingId, attendeeId },
-        "No notification recipients — skipping attendee change notification",
+        "No notification recipients - skipping attendee change notification",
       );
       return;
     }
@@ -2127,7 +2224,7 @@ export async function sendAttendeeChangeNotification(
       timeZoneName: "short",
     });
 
-    const defaultAttendeeSubject = `Attendee Details Updated: {{orderReference}}, {{firstName}} {{lastName}}`;
+    const defaultAttendeeSubject = `Attendee Details Updated - {{orderReference}} - {{firstName}} {{lastName}}`;
     const subject = applySubjectVars(settings.notifyAttendeeSubject || defaultAttendeeSubject, {
       orderReference: orderRef,
       firstName: changeSet.current.firstName,
@@ -2159,7 +2256,7 @@ export async function sendAttendeeChangeNotification(
                 Attendee Details Updated
               </h1>
               <p style="margin:0;font-size:14px;color:#64748b">
-                HR Analytics Summit | Self-Service Change Notification
+                ${escHtml(settings.eventName || "HR Analytics Summit")} | Self-Service Change Notification
               </p>
             </td>
           </tr>
@@ -2198,7 +2295,7 @@ export async function sendAttendeeChangeNotification(
           <tr>
             <td style="background:#0f172a;padding:20px 32px;border-top:1px solid #1e293b;border-radius:0 0 6px 6px">
               <p style="margin:0;font-size:12px;color:#475569">
-                HR Analytics Summit | ${escHtml(settings.orgName)} | Internal organiser notification
+                ${escHtml(settings.eventName || "HR Analytics Summit")} | ${escHtml(settings.orgName)} | Internal organiser notification
               </p>
             </td>
           </tr>
@@ -2261,7 +2358,7 @@ export async function sendCheckoutExpiredEmail(bookingId: number): Promise<void>
   if (!lead) return;
 
   const settings = await getEventSettings();
-  const checkoutExpiredNotificationRecipients = await getCheckoutExpiredNotificationEmails();
+  const checkoutExpiredRecipients = await getCheckoutExpiredNotificationEmails();
 
   const name = `${lead.firstName} ${lead.lastName}`;
   const safeName = escHtml(name);
@@ -2272,12 +2369,12 @@ export async function sendCheckoutExpiredEmail(bookingId: number): Promise<void>
     <div style="background:#fff3cd;border:1px solid #ffc107;padding:16px 20px;border-radius:4px;margin-bottom:24px;">
       <strong style="color:#856404;">Checkout session expired</strong>
     </div>
-    <h2 style="margin-top:0;">Incomplete Registration: Session Expired</h2>
+    <h2 style="margin-top:0;">Incomplete Registration - Session Expired</h2>
     <p>Hi ${safeName},</p>
     <p>Your checkout session for <strong>HR Analytics Summit 2026</strong> expired before the payment was completed. This usually happens if the browser was left open for more than 24 hours without submitting payment.</p>
-    <p><strong>Your booking details are still saved.</strong> To complete your registration, simply return to the checkout and restart the payment step. You won't need to re-enter your attendee information.</p>
+    <p><strong>Your booking details are still saved.</strong> To complete your registration, simply return to the checkout and restart the payment step - you won't need to re-enter your attendee information.</p>
     <p style="text-align:center;margin:32px 0;">
-      <a href="${checkoutUrl}" class="cta-btn" style="display:inline-block;background:#E74F3E;color:#fff;padding:12px 28px;border-radius:300px;text-decoration:none;font-weight:600;">
+      <a href="${checkoutUrl}" class="cta-btn" style="display:inline-block;background:#e74f3e;color:#fff;padding:12px 28px;border-radius:300px;text-decoration:none;font-weight:600;">
         Return to Checkout
       </a>
     </p>
@@ -2290,15 +2387,15 @@ export async function sendCheckoutExpiredEmail(bookingId: number): Promise<void>
 
   await sendMail({
     to: recipientEmail,
-    bcc:
-      checkoutExpiredNotificationRecipients.length > 0
-        ? checkoutExpiredNotificationRecipients
-        : undefined,
-    subject: `Action Required: Your HR Analytics Summit checkout session expired, ${name}`,
+    bcc: checkoutExpiredRecipients.length > 0 ? checkoutExpiredRecipients : undefined,
+    subject: `Action Required: Your HR Analytics Summit checkout session expired - ${name}`,
     html,
   });
 
-  logger.info({ bookingId, to: recipientEmail }, "Checkout expired email sent");
+  logger.info(
+    { bookingId, to: recipientEmail, internalCopyCount: checkoutExpiredRecipients.length },
+    "Checkout expired email sent",
+  );
 }
 
 export async function sendRefundConfirmationEmail(
@@ -2326,11 +2423,11 @@ export async function sendRefundConfirmationEmail(
     `
     <h2 style="margin-top:0;">Your Refund Has Been Processed</h2>
     <p>Hi ${escHtml(name)},</p>
-    <p>We have processed a refund for your registration at <strong>HR Analytics Summit 2026</strong>. The amount will appear in your account within 5 to 10 business days depending on your bank.</p>
+    <p>We have processed a refund for your registration at <strong>HR Analytics Summit 2026</strong>. The amount will appear in your account within 5-10 business days depending on your bank.</p>
     <div class="info-box">
       <table style="width:100%;font-size:15px;">
         <tr><td style="color:#666;padding:4px 0;">Booking Reference</td><td style="text-align:right;font-family:monospace;font-weight:600;">${escHtml(orderRef)}</td></tr>
-        <tr><td style="color:#666;padding:4px 0;">Refund Amount</td><td style="text-align:right;font-weight:700;color:#E74F3E;">£${refundAmount}</td></tr>
+        <tr><td style="color:#666;padding:4px 0;">Refund Amount</td><td style="text-align:right;font-weight:700;color:#e74f3e;">&pound;${refundAmount}</td></tr>
         <tr><td style="color:#666;padding:4px 0;">Status</td><td style="text-align:right;">Refunded &amp; Booking Cancelled</td></tr>
       </table>
     </div>
@@ -2343,7 +2440,7 @@ export async function sendRefundConfirmationEmail(
   await sendMail({
     to: booking.billingEmail || lead.workEmail,
     bcc: recipients.length > 0 ? recipients : undefined,
-    subject: `Refund Confirmed: HR Analytics Summit 2026 (${orderRef})`,
+    subject: `Refund Confirmed - HR Analytics Summit 2026 (${orderRef})`,
     html,
   });
 
@@ -2397,8 +2494,8 @@ export async function sendInvoicePaymentFailedEmail(
       paymentUrl
         ? `
     <p style="text-align:center;margin:32px 0;">
-      <a href="${paymentUrl}" class="cta-btn" style="display:inline-block;background:#E74F3E;color:#fff;padding:12px 28px;border-radius:300px;text-decoration:none;font-weight:600;">
-        Pay Invoice Now
+      <a href="${paymentUrl}" class="cta-btn" style="display:inline-block;background:#e74f3e;color:#fff;padding:12px 28px;border-radius:300px;text-decoration:none;font-weight:600;">
+        Pay invoice online
       </a>
     </p>
     `
@@ -2412,7 +2509,7 @@ export async function sendInvoicePaymentFailedEmail(
   await sendMail({
     to: booking.billingEmail || lead.workEmail,
     bcc: recipients.length > 0 ? recipients : undefined,
-    subject: `Action Required: Invoice Payment Failed, HR Analytics Summit 2026 (${orderRef})`,
+    subject: `Action Required: Invoice Payment Failed - HR Analytics Summit 2026 (${orderRef})`,
     html,
   });
 
@@ -2464,7 +2561,7 @@ export async function sendDisputeAlertEmail(
   const html = wrapInBrandedLayout(
     `
     <div style="background:#f8d7da;border:2px solid #dc3545;padding:16px 20px;border-radius:4px;margin-bottom:24px;">
-      <strong style="color:#842029;font-size:16px;">Chargeback / Dispute Filed</strong>
+      <strong style="color:#842029;font-size:16px;">Urgent: Chargeback / Dispute Filed</strong>
     </div>
     <h2 style="margin-top:0;color:#842029;">Urgent: Payment Dispute Received</h2>
     <p>A customer has filed a chargeback with their bank. <strong>You must respond by the deadline below</strong> or the funds will be automatically returned and a dispute fee charged.</p>
@@ -2472,7 +2569,7 @@ export async function sendDisputeAlertEmail(
       <table style="width:100%;font-size:15px;">
         <tr><td style="color:#666;padding:6px 0;">Booking Reference</td><td style="text-align:right;font-family:monospace;font-weight:600;">${escHtml(orderRef)}</td></tr>
         <tr><td style="color:#666;padding:6px 0;">Customer</td><td style="text-align:right;font-weight:600;">${escHtml(customerName)}</td></tr>
-        <tr><td style="color:#666;padding:6px 0;">Disputed Amount</td><td style="text-align:right;font-weight:700;color:#842029;">£${disputeAmount}</td></tr>
+        <tr><td style="color:#666;padding:6px 0;">Disputed Amount</td><td style="text-align:right;font-weight:700;color:#842029;">&pound;${disputeAmount}</td></tr>
         <tr><td style="color:#666;padding:6px 0;">Dispute Reason</td><td style="text-align:right;">${escHtml(disputeReason)}</td></tr>
         <tr><td style="color:#666;padding:6px 0;font-weight:700;">Evidence Deadline</td><td style="text-align:right;font-weight:700;color:#842029;">${deadlineStr}</td></tr>
       </table>
@@ -2489,7 +2586,7 @@ export async function sendDisputeAlertEmail(
 
   await sendMail({
     to: recipients,
-    subject: `Dispute Filed: ${orderRef}, £${disputeAmount}, Deadline: ${deadlineStr}`,
+    subject: `Urgent: Dispute Filed - ${orderRef} - GBP ${disputeAmount} - Deadline: ${deadlineStr}`,
     html,
   });
 
@@ -2525,8 +2622,8 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
     : "14 days from invoice issue";
 
   const passLabels: Record<string, string> = {
-    single: "People & Workforce Pass",
-    business: "Business Pass",
+    single: "People & Workforce Pass - Employer-side attendee",
+    business: "Business Pass - Commercial attendee",
   };
   const passLabel = passLabels[booking.passType] || booking.passType;
   const totalAmount = parseFloat(booking.totalAmount?.toString() || "0").toFixed(2);
@@ -2544,7 +2641,7 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
     .from(emailTemplatesTable)
     .where(eq(emailTemplatesTable.type, "invoice_reminder"));
   const payOnlineButton = booking.stripeInvoicePaymentUrl
-    ? `<p style="margin:24px 0;text-align:center;"><a href="${booking.stripeInvoicePaymentUrl}" style="display:inline-block;background:#E74F3E;color:#fff;padding:14px 32px;text-decoration:none;font-weight:bold;font-size:15px;border-radius:300px;">Pay invoice online</a></p>`
+    ? `<p style="margin:24px 0;text-align:center;"><a href="${booking.stripeInvoicePaymentUrl}" style="display:inline-block;background:#e74f3e;color:#fff;padding:14px 32px;text-decoration:none;font-weight:bold;font-size:15px;border-radius:4px;">Pay invoice online</a></p>`
     : "";
 
   // Body-vars are HTML-escaped (these are inserted into HTML email content),
@@ -2557,7 +2654,7 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
     "{{payOnlineButton}}": payOnlineButton,
     "{{payOnlineUrl}}": booking.stripeInvoicePaymentUrl || "",
   };
-  // Subject is a plain-text mail header — must use raw values.
+  // Subject is a plain-text mail header - must use raw values.
   const subjectVars: Record<string, string> = {
     "{{firstName}}": lead.firstName || recipientName,
     "{{recipientName}}": recipientName,
@@ -2587,8 +2684,8 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
   let rawSubject =
     storedTemplate?.subject ||
     (isOverdue
-      ? `Overdue Invoice: {{orderReference}}, HR Analytics Summit 2026`
-      : `Invoice Reminder: {{orderReference}}, HR Analytics Summit 2026`);
+      ? `Overdue Invoice - {{orderReference}} - HR Analytics Summit 2026`
+      : `Invoice Reminder - {{orderReference}} - HR Analytics Summit 2026`);
   for (const [key, val] of Object.entries(subjectVars)) {
     rawSubject = rawSubject.replaceAll(key, val);
   }
@@ -2598,8 +2695,8 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
 
   const html = wrapInBrandedLayout(
     `
-    <div style="background:${isOverdue ? "#fff3cd" : "#e8f4fd"};border-left:4px solid ${isOverdue ? "#E74F3E" : "#F48847"};padding:16px 20px;border-radius:4px;margin-bottom:24px;">
-      <strong style="color:${isOverdue ? "#E74F3E" : "#F48847"};font-size:15px;">${isOverdue ? "Invoice Overdue" : "Invoice Reminder"}</strong>
+    <div style="background:${isOverdue ? "#fff3cd" : "#e8f4fd"};border-left:4px solid ${isOverdue ? "#e74f3e" : "#c43d2e"};padding:16px 20px;border-radius:4px;margin-bottom:24px;">
+      <strong style="color:${isOverdue ? "#e74f3e" : "#c43d2e"};font-size:15px;">${isOverdue ? "Invoice Overdue" : "Invoice Reminder"}</strong>
     </div>
 
     ${introHtml}
@@ -2608,16 +2705,16 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
       <strong>Order Details</strong><br><br>
       <table style="width:100%;border-collapse:collapse;font-size:14px;">
         <tr><td style="padding:6px 0;color:#666;width:180px;border-bottom:1px solid #f0f0f0">Reference</td><td style="border-bottom:1px solid #f0f0f0;font-family:monospace;font-weight:600;">${escHtml(orderRef)}</td></tr>
-        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Event</td><td style="border-bottom:1px solid #f0f0f0">HR Analytics Summit 2026, 3 September 2026</td></tr>
+        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Event</td><td style="border-bottom:1px solid #f0f0f0">HR Analytics Summit 2026, Thursday, 3 September 2026</td></tr>
         <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Venue</td><td style="border-bottom:1px solid #f0f0f0">155 Bishopsgate, London EC2M 3TQ</td></tr>
         <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Pass Type</td><td style="border-bottom:1px solid #f0f0f0">${escHtml(passLabel)}</td></tr>
         <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Quantity</td><td style="border-bottom:1px solid #f0f0f0">${booking.quantity}</td></tr>
-        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Net Amount</td><td style="border-bottom:1px solid #f0f0f0">£${baseAmount.toFixed(2)}</td></tr>
-        ${groupDiscount > 0 ? `<tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Group Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#E74F3E">-£${groupDiscount.toFixed(2)}</td></tr>` : ""}
-        ${promoDiscount > 0 ? `<tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Promo Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#E74F3E">-£${promoDiscount.toFixed(2)}</td></tr>` : ""}
-        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">VAT (20%)</td><td style="border-bottom:1px solid #f0f0f0">£${vatAmount}</td></tr>
-        <tr><td style="padding:6px 0;font-weight:700;border-bottom:1px solid #f0f0f0">Total Due</td><td style="border-bottom:1px solid #f0f0f0"><strong style="font-size:16px;">£${totalAmount}</strong></td></tr>
-        <tr><td style="padding:6px 0;color:${isOverdue ? "#E74F3E" : "#888"};border-bottom:1px solid #f0f0f0">Invoice Due</td><td style="border-bottom:1px solid #f0f0f0;color:${isOverdue ? "#E74F3E" : "inherit"};font-weight:${isOverdue ? "700" : "400"};">${escHtml(dueDateStr)}${isOverdue ? " (overdue)" : ""}</td></tr>
+        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Net Amount</td><td style="border-bottom:1px solid #f0f0f0">&pound;${baseAmount.toFixed(2)}</td></tr>
+        ${groupDiscount > 0 ? `<tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Group Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#e74f3e">-&pound;${groupDiscount.toFixed(2)}</td></tr>` : ""}
+        ${promoDiscount > 0 ? `<tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">Promo Discount</td><td style="border-bottom:1px solid #f0f0f0;color:#e74f3e">-&pound;${promoDiscount.toFixed(2)}</td></tr>` : ""}
+        <tr><td style="padding:6px 0;color:#666;border-bottom:1px solid #f0f0f0">VAT (20%)</td><td style="border-bottom:1px solid #f0f0f0">&pound;${vatAmount}</td></tr>
+        <tr><td style="padding:6px 0;font-weight:700;border-bottom:1px solid #f0f0f0">Total Due</td><td style="border-bottom:1px solid #f0f0f0"><strong style="font-size:16px;">&pound;${totalAmount}</strong></td></tr>
+        <tr><td style="padding:6px 0;color:${isOverdue ? "#e74f3e" : "#888"};border-bottom:1px solid #f0f0f0">Invoice Due</td><td style="border-bottom:1px solid #f0f0f0;color:${isOverdue ? "#e74f3e" : "inherit"};font-weight:${isOverdue ? "700" : "400"};">${escHtml(dueDateStr)}${isOverdue ? " - OVERDUE" : ""}</td></tr>
       </table>
     </div>
 
@@ -2637,8 +2734,7 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
     </div>
 
     <p style="font-size:14px;color:#666;">If you have already arranged payment, please disregard this email. For queries, please contact <a href="mailto:douglas@dynamicbusinessleaders.co.uk">douglas@dynamicbusinessleaders.co.uk</a>.</p>
-    <p style="font-size:14px;color:#666;">If the email does not arrive within a few minutes, please check your junk or spam folder.</p>
-    <p style="font-size:14px;color:#666;"><strong>Dynamic Business Leaders Limited</strong>, Company No. 12252258, VAT No. 336124621</p>
+    <p style="font-size:14px;color:#666;"><strong>Dynamic Business Leaders Limited</strong> - Company No. 12252258 - VAT No. 336124621</p>
   `,
     settings,
   );
@@ -2654,12 +2750,12 @@ export async function sendInvoiceReminder(bookingId: number): Promise<void> {
           "Stripe invoice PDF attached to reminder",
         );
     } catch (err) {
-      logger.warn({ err }, "Could not download Stripe PDF for reminder — attaching custom receipt");
+      logger.warn({ err }, "Could not download Stripe PDF for reminder - attaching custom receipt");
     }
   }
   if (!pdfBuffer) {
     try {
-      pdfBuffer = await generatePdfReceipt(booking, attendees);
+      pdfBuffer = await generateReceiptPdfForBooking(booking, attendees);
     } catch (err) {
       logger.warn({ err }, "Could not generate PDF receipt for reminder");
     }
@@ -2705,6 +2801,11 @@ export async function resolveLatestBookingPdf(
   const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, bookingId));
   if (!booking) return null;
 
+  const attendees = await db
+    .select()
+    .from(attendeesTable)
+    .where(eq(attendeesTable.bookingId, bookingId));
+
   const ref = booking.orderReference || String(bookingId);
   // Invoice bookings always get an invoice-prefixed filename even when the
   // custom PDF fallback is used; only true card-payment bookings get a
@@ -2722,14 +2823,12 @@ export async function resolveLatestBookingPdf(
         source = "stripe";
       }
     } catch (err) {
-      logger.warn({ err, bookingId }, "Failed to fetch Stripe PDF — falling back to custom");
+      logger.warn({ err, bookingId }, "Failed to fetch Stripe PDF - falling back to custom");
     }
   }
   if (!buffer) {
     try {
-      const receipt = await getOrCreateReceiptDocumentForBooking(bookingId);
-      buffer = receipt?.buffer ?? null;
-      if (receipt) filename = receipt.filename;
+      buffer = await generateReceiptPdfForBooking(booking, attendees);
     } catch (err) {
       logger.error({ err, bookingId }, "Failed to generate fallback PDF receipt");
       return null;

@@ -189,20 +189,6 @@ function readBookingSessionForHeader() {
   return fromSession;
 }
 
-function readSponsorCsrfForHeader(): string | null {
-  if (typeof document === "undefined") return null;
-  try {
-    const value = document.cookie
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith("hras_sponsor_csrf="))
-      ?.slice("hras_sponsor_csrf=".length);
-    return value ? decodeURIComponent(value) : null;
-  } catch {
-    return null;
-  }
-}
-
 function buildErrorMessage(response: Response, data: unknown): string {
   const prefix = `HTTP ${response.status} ${response.statusText}`;
 
@@ -414,16 +400,6 @@ export async function customFetch<T = unknown>(
   const bookingSession = readBookingSessionForHeader();
   if (bookingSession && !headers.has("x-booking-session")) {
     headers.set("x-booking-session", bookingSession);
-  }
-
-  const requestUrl = resolveUrl(input);
-  const isSponsorMutation =
-    method !== "GET" &&
-    method !== "HEAD" &&
-    (requestUrl.startsWith("/api/sponsor/") || requestUrl.startsWith("/api/scanner/"));
-  if (isSponsorMutation && !headers.has("x-sponsor-csrf")) {
-    const csrfToken = readSponsorCsrfForHeader();
-    if (csrfToken) headers.set("x-sponsor-csrf", csrfToken);
   }
 
   const requestInfo = { method, url: resolveUrl(input) };

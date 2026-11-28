@@ -25,39 +25,38 @@ function receiptFilename(booking: Pick<Booking, "id" | "orderReference">): strin
   return `receipt-${ref}.pdf`.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
-export async function saveReceiptDocumentForBooking(
-  booking: Booking,
-  attendees: Attendee[],
-): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
-  const cardDetails = await getCardReceiptDetails(booking);
-  const receiptBooking = cardDetails
-    ? { ...booking, cardBrand: cardDetails.brand, cardLast4: cardDetails.last4 }
-    : booking;
-  const buffer = await generatePdfReceipt(receiptBooking, attendees);
-  const filename = receiptFilename(booking);
+export async function generateReceiptPdfForBooking(booking: Booking, attendees: Attendee[]) {
+  const card = await getCardReceiptDetails(booking);
+  return generatePdfReceipt(
+    card ? { ...booking, cardBrand: card.brand, cardLast4: card.last4 } : booking,
+    attendees,
+  );
+}
 
+export async function archiveReceiptPdf(bookingId: number, buffer: Buffer, filename: string) {
+  const values = { filename, contentType: PDF_CONTENT_TYPE, data: buffer, updatedAt: new Date() };
   await db
     .insert(bookingDocumentsTable)
-    .values({
-      bookingId: booking.id,
-      documentType: RECEIPT_DOCUMENT_TYPE,
-      filename,
-      contentType: PDF_CONTENT_TYPE,
-      data: buffer,
-      updatedAt: new Date(),
-    })
+    .values({ bookingId, documentType: RECEIPT_DOCUMENT_TYPE, ...values })
     .onConflictDoUpdate({
       target: [bookingDocumentsTable.bookingId, bookingDocumentsTable.documentType],
-      set: {
-        filename,
-        contentType: PDF_CONTENT_TYPE,
-        data: buffer,
-        updatedAt: new Date(),
-      },
+      set: values,
     });
+  logger.info({ bookingId, sizeBytes: buffer.length }, "Receipt PDF archived");
+}
 
-  logger.info({ bookingId: booking.id, sizeBytes: buffer.length }, "Receipt PDF archived");
+export async function saveReceiptDocumentForBooking(booking: Booking, attendees: Attendee[]) {
+  const buffer = await generateReceiptPdfForBooking(booking, attendees);
+  const filename = receiptFilename(booking);
+  await archiveReceiptPdf(booking.id, buffer, filename);
   return { buffer, filename, contentType: PDF_CONTENT_TYPE };
+}
+
+export async function archiveGeneratedReceiptForPaidBooking(
+  booking: Booking,
+  attendees: Attendee[],
+) {
+  return booking.status === "paid" ? saveReceiptDocumentForBooking(booking, attendees) : null;
 }
 
 async function getCardReceiptDetails(booking: Booking): Promise<CardReceiptDetails | null> {

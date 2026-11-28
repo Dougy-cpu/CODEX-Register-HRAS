@@ -9,11 +9,12 @@ import type { SponsorPassRequestStatus } from "./sponsorPassRequestStatus";
 
 export interface SponsorPassRequest {
   id: number;
-  passLabel: string;
-  quantity: number;
-  reason: string;
+  /** @minimum 0 */
+  requestedVip: number;
+  /** @minimum 0 */
+  requestedStaff: number;
+  message?: string | null;
   status: SponsorPassRequestStatus;
-  /** @nullable */
-  decisionNote?: string | null;
   createdAt: Date;
+  resolvedAt?: Date | null;
 }

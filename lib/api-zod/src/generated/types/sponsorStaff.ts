@@ -5,23 +5,20 @@
  * HR Analytics Summit Conference Registration API
  * OpenAPI spec version: 0.1.0
  */
-import type { SponsorStaffStatus } from "./sponsorStaffStatus";
 
 export interface SponsorStaff {
-  id: number;
-  entitlementId: number;
-  passLabel: string;
-  /** @nullable */
-  firstName?: string | null;
-  /** @nullable */
-  lastName?: string | null;
-  /** @nullable */
-  email?: string | null;
-  /** @nullable */
-  company?: string | null;
-  /** @nullable */
-  jobTitle?: string | null;
-  /** @nullable */
-  dietaryRequirements?: string | null;
-  status: SponsorStaffStatus;
+  bookingId: number;
+  attendeeId: number;
+  firstName: string;
+  lastName: string;
+  jobTitle: string;
+  company: string;
+  workEmail: string;
+  phone?: string | null;
+  dietaryAccessibility?: string | null;
+  communitySocialAttending?: boolean | null;
+  communitySocialDietary?: string | null;
+  marketingConsent: boolean;
+  status: string;
+  registeredAt: Date;
 }

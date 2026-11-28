@@ -6,21 +6,26 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SponsorPresenter } from "./sponsorPresenter";
+import type { SponsorSessionRevisionsItem } from "./sponsorSessionRevisionsItem";
 import type { SponsorSessionStatus } from "./sponsorSessionStatus";
+import type { SponsorSessionType } from "./sponsorSessionType";
 
 export interface SponsorSession {
   id: number;
-  entitlementId: number;
-  title: string;
-  sessionType: string;
-  /** @nullable */
-  format?: string | null;
-  /** @nullable */
+  type: SponsorSessionType;
+  entitlementLabel: string;
+  title?: string | null;
   description?: string | null;
+  /** @maxItems 3 */
+  takeaways: string[];
   status: SponsorSessionStatus;
-  /** @nullable */
-  deadline?: Date | null;
-  /** @nullable */
-  reviewNote?: string | null;
+  feedback?: string | null;
+  headshotRequired: boolean;
+  takeawaysRequired: boolean;
+  slidesRequired: boolean;
+  currentRevision: number;
+  exportedRevision?: number | null;
+  exportOutdated: boolean;
   presenters: SponsorPresenter[];
+  revisions: SponsorSessionRevisionsItem[];
 }

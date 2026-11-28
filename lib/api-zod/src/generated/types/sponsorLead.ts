@@ -6,16 +6,28 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SponsorLeadNote } from "./sponsorLeadNote";
+import type { SponsorLeadScan } from "./sponsorLeadScan";
 
 export interface SponsorLead {
-  id: number;
+  id: string;
+  sponsorId: number;
+  sponsorCompany: string;
   attendeeId: number;
+  firstName: string;
+  lastName: string;
   name: string;
   jobTitle: string;
   company: string;
-  firstScannedBy: string;
-  firstScannedAt: Date;
-  lastScannedAt: Date;
+  workEmail: string;
+  /**
+   * @minimum 1
+   * @maximum 5
+   */
+  rating?: number | null;
+  /** @minimum 1 */
   scanCount: number;
+  firstScannedAt?: Date | null;
+  lastScannedAt?: Date | null;
+  scans: SponsorLeadScan[];
   notes: SponsorLeadNote[];
 }

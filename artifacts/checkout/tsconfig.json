@@ -3,18 +3,20 @@
   "include": ["src/**/*"],
   "exclude": ["node_modules", "build", "dist", "**/*.test.ts"],
   "compilerOptions": {
-    "baseUrl": ".",
     "noEmit": true,
-    "disableSourceOfProjectReferenceRedirect": true,
     "jsx": "preserve",
     "lib": ["esnext", "dom", "dom.iterable"],
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "moduleResolution": "bundler",
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "vite-plugin-pwa/client"],
     "paths": {
-      "@/*": ["./src/*"],
-      "@workspace/api-client-react": ["../../lib/api-client-react/src/index.ts"]
+      "@/*": ["./src/*"]
     }
-  }
+  },
+  "references": [
+    {
+      "path": "../../lib/api-client-react"
+    }
+  ]
 }

@@ -5,19 +5,24 @@
  * HR Analytics Summit Conference Registration API
  * OpenAPI spec version: 0.1.0
  */
+import type { SponsorAssetCategory } from "./sponsorAssetCategory";
 import type { SponsorAssetStatus } from "./sponsorAssetStatus";
 
 export interface SponsorAsset {
   id: string;
-  /** @nullable */
+  sponsorId: number;
+  sponsorCompany?: string | null;
   sessionId?: number | null;
-  filename: string;
-  contentType: string;
-  sizeBytes: number;
-  category: string;
-  status: SponsorAssetStatus;
-  /** @nullable */
-  reviewNote?: string | null;
+  presenterId?: number | null;
+  category: SponsorAssetCategory;
+  originalName: string;
+  mimeType: string;
+  byteSize: number;
+  checksumSha256: string;
   version: number;
+  status: SponsorAssetStatus;
+  uploaderType: string;
+  uploaderLabel?: string | null;
   createdAt: Date;
+  previewAvailable: boolean;
 }

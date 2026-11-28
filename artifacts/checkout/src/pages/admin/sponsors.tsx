@@ -1,203 +1,810 @@
-import { FormEvent, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Plus, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { Building2, ChevronRight, CircleAlert, Plus, Search, Users, X } from "lucide-react";
 import AdminLayout from "@/components/layout/AdminLayout";
-import { Button, EmptyBlock, ErrorBlock, Field, LoadingBlock, Notice, Panel, Status } from "@/components/sponsor/Ui";
+import SponsorAttention from "@/components/admin/SponsorAttention";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  getExportScannerBadgesQueryKey, getGetScannerReadinessQueryKey, getListSponsorsQueryKey, getListSponsorPackagesQueryKey,
-  useCreateSponsor, useCreateSponsorInvite, useCreateSponsorPackage, useCreateSponsorTask, useDecideSponsorPassRequest,
-  useExportScannerBadges, useGetScannerReadiness, useListSponsors, useListSponsorPackages,
-  useReviewSponsorAsset, useUpdateSponsor, useUpdateSponsorPackage,
-} from "@workspace/api-client-react";
-import type { SponsorPackageInput } from "@workspace/api-client-react";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { adminJson } from "@/lib/admin-api";
+import type { SponsorStatus, SponsorSummary, SponsorWorkspace } from "@/types/sponsor";
+import {
+  createSponsorSessionEntitlement,
+  removeSponsorSessionEntitlement,
+  sponsorSessionEntitlementError,
+  sponsorSessionPayload,
+  sponsorSessionTaskRequirements,
+  updateSponsorSessionEntitlement,
+  type SponsorSessionEntitlementDraft,
+} from "./sponsor-session-entitlements";
 
-function parseLines(value: string, key: "passLabel"): SponsorPackageInput["passEntitlements"];
-function parseLines(value: string, key: "sessionType"): SponsorPackageInput["sessionEntitlements"];
-function parseLines(value: string, key: "passLabel" | "sessionType") {
-  return value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [label, quantity] = line.split("|");
-    return { [key]: label.trim(), quantity: Number(quantity) };
-  }).filter((row) => row[key] && Number.isInteger(row.quantity) && row.quantity >= 0) as SponsorPackageInput["passEntitlements"] & SponsorPackageInput["sessionEntitlements"];
+const STATUS_LABELS: Record<SponsorStatus, string> = {
+  draft: "Draft",
+  confirmed: "Confirmed",
+  paused: "Paused",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+function codeFromCompany(company: string) {
+  return company.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function statusClass(status: SponsorStatus) {
+  if (status === "confirmed") return "bg-emerald-100 text-emerald-800";
+  if (status === "draft") return "bg-amber-100 text-amber-800";
+  if (status === "paused") return "bg-orange-100 text-orange-800";
+  if (status === "cancelled") return "bg-rose-100 text-rose-800";
+  return "bg-blue-100 text-blue-800";
+}
+
+type CreateForm = {
+  company: string;
+  packageLabel: string;
+  confirmationDate: string;
+  notes: string;
+  vipAllocation: string;
+  vipMaxPerBooking: string;
+  staffAllocation: string;
+  vipCode: string;
+  publicCode: string;
+  primaryFirstName: string;
+  primaryLastName: string;
+  primaryJobTitle: string;
+  primaryEmail: string;
+  primaryPhone: string;
+  onsiteFirstName: string;
+  onsiteLastName: string;
+  onsiteEmail: string;
+  sessions: SponsorSessionEntitlementDraft[];
+  sessionDeadline: string;
+  assetDeadline: string;
+  logisticsDeadline: string;
+  assetsRequired: boolean;
+  logisticsRequired: boolean;
+  onsiteContactsRequired: boolean;
+  communitySocialRequired: boolean;
+};
+
+const EMPTY_FORM: CreateForm = {
+  company: "",
+  packageLabel: "",
+  confirmationDate: "",
+  notes: "",
+  vipAllocation: "0",
+  vipMaxPerBooking: "1",
+  staffAllocation: "0",
+  vipCode: "",
+  publicCode: "",
+  primaryFirstName: "",
+  primaryLastName: "",
+  primaryJobTitle: "",
+  primaryEmail: "",
+  primaryPhone: "",
+  onsiteFirstName: "",
+  onsiteLastName: "",
+  onsiteEmail: "",
+  sessions: [],
+  sessionDeadline: "",
+  assetDeadline: "",
+  logisticsDeadline: "",
+  assetsRequired: true,
+  logisticsRequired: true,
+  onsiteContactsRequired: true,
+  communitySocialRequired: true,
+};
+
+function SponsorCreatePanel({ onClose }: { onClose: () => void }) {
+  const [, navigate] = useLocation();
+  const [form, setForm] = useState<CreateForm>(EMPTY_FORM);
+  const nextSessionId = useRef(1);
+  const [codesEdited, setCodesEdited] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const update = <K extends keyof CreateForm>(key: K, value: CreateForm[K]) =>
+    setForm((current) => ({ ...current, [key]: value }));
+
+  const updateCompany = (company: string) => {
+    const base = codeFromCompany(company);
+    setForm((current) => ({
+      ...current,
+      company,
+      ...(codesEdited ? {} : { vipCode: base ? `${base}VIP` : "", publicCode: base }),
+    }));
+  };
+
+  const addSessionEntitlement = () => {
+    const clientId = `session-${nextSessionId.current}`;
+    nextSessionId.current += 1;
+    setForm((current) => ({
+      ...current,
+      sessions: [...current.sessions, createSponsorSessionEntitlement(clientId)],
+    }));
+  };
+
+  const updateSessionEntitlement = (
+    clientId: string,
+    patch: Partial<Omit<SponsorSessionEntitlementDraft, "clientId">>,
+  ) => {
+    setForm((current) => ({
+      ...current,
+      sessions: updateSponsorSessionEntitlement(current.sessions, clientId, patch),
+    }));
+  };
+
+  const removeSessionEntitlement = (clientId: string) => {
+    setForm((current) => ({
+      ...current,
+      sessions: removeSponsorSessionEntitlement(current.sessions, clientId),
+    }));
+  };
+
+  const save = async () => {
+    setError("");
+    if (!form.company.trim() || !form.packageLabel.trim() || !form.primaryEmail.trim()) {
+      setError("Company, package and primary contact details are required.");
+      return;
+    }
+    const entitlementError = sponsorSessionEntitlementError(form.sessions);
+    if (entitlementError) {
+      setError(entitlementError);
+      return;
+    }
+    setSaving(true);
+    try {
+      const contacts = [
+        {
+          role: "primary",
+          firstName: form.primaryFirstName,
+          lastName: form.primaryLastName,
+          jobTitle: form.primaryJobTitle || null,
+          email: form.primaryEmail,
+          phone: form.primaryPhone || null,
+          isPrimary: true,
+        },
+      ];
+      if (form.onsiteFirstName || form.onsiteLastName || form.onsiteEmail) {
+        contacts.push({
+          role: "onsite",
+          firstName: form.onsiteFirstName,
+          lastName: form.onsiteLastName,
+          jobTitle: null,
+          email: form.onsiteEmail,
+          phone: null,
+          isPrimary: false,
+        });
+      }
+      const task = (taskKey: string, label: string, dueAt: string, required = true) => ({
+        taskKey,
+        label,
+        required,
+        dueAt: dueAt ? new Date(`${dueAt}T17:00:00`).toISOString() : null,
+        status: required ? "todo" : "not_required",
+      });
+      const sessions = sponsorSessionPayload(form.sessions);
+      const sessionRequirements = sponsorSessionTaskRequirements(form.sessions);
+      const tasks = [
+        task("staff", "Sponsor staff", "", Number(form.staffAllocation) > 0),
+        task(
+          "sessions",
+          "Session details",
+          form.sessionDeadline,
+          sessionRequirements.sessionsRequired,
+        ),
+        task(
+          "speakers",
+          "Speaker details",
+          form.sessionDeadline,
+          sessionRequirements.sessionsRequired,
+        ),
+        task("assets", "Brand and content assets", form.assetDeadline, form.assetsRequired),
+        task("logistics", "Logistics", form.logisticsDeadline, form.logisticsRequired),
+        task(
+          "onsite_contacts",
+          "Onsite contacts",
+          form.logisticsDeadline,
+          form.onsiteContactsRequired,
+        ),
+        task("slides", "Session slides", form.sessionDeadline, sessionRequirements.slidesRequired),
+        task(
+          "community_social",
+          "Community Social details",
+          form.logisticsDeadline,
+          form.communitySocialRequired,
+        ),
+      ];
+      const created = await adminJson<SponsorWorkspace>("/api/admin/sponsors", {
+        method: "POST",
+        body: JSON.stringify({
+          company: form.company,
+          packageLabel: form.packageLabel,
+          confirmationDate: form.confirmationDate || null,
+          notes: form.notes || null,
+          vipAllocation: Number(form.vipAllocation),
+          vipMaxPerBooking: Number(form.vipMaxPerBooking),
+          staffAllocation: Number(form.staffAllocation),
+          vipCode: form.vipCode,
+          publicCode: form.publicCode,
+          contacts,
+          tasks,
+          sessions,
+        }),
+      });
+      navigate(`/admin/sponsors/${created.id}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Sponsor could not be created");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm overflow-y-auto">
+      <div className="min-h-full flex justify-end">
+        <div className="w-full max-w-3xl bg-white min-h-screen shadow-2xl">
+          <div className="sticky top-0 z-10 bg-white border-b px-6 py-5 flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold">Add sponsor</h2>
+              <p className="text-sm text-muted-foreground">
+                Saved as a draft. Nothing is emailed until you review and send it.
+              </p>
+            </div>
+            <Button variant="ghost" size="icon" onClick={onClose}>
+              <X className="h-5 w-5" />
+            </Button>
+          </div>
+          <div className="p-6 space-y-8">
+            <section className="grid md:grid-cols-2 gap-4">
+              <div className="md:col-span-2">
+                <h3 className="font-semibold mb-1">Agreement</h3>
+                <p className="text-sm text-muted-foreground">
+                  Record the contract as agreed. Package names do not set allocations automatically.
+                </p>
+              </div>
+              <div>
+                <Label>Company</Label>
+                <Input value={form.company} onChange={(e) => updateCompany(e.target.value)} />
+              </div>
+              <div>
+                <Label>Package label</Label>
+                <Input
+                  value={form.packageLabel}
+                  onChange={(e) => update("packageLabel", e.target.value)}
+                  placeholder="e.g. Gold Partner"
+                />
+              </div>
+              <div>
+                <Label>Confirmation date</Label>
+                <Input
+                  type="date"
+                  value={form.confirmationDate}
+                  onChange={(e) => update("confirmationDate", e.target.value)}
+                />
+              </div>
+              <div className="md:col-span-2">
+                <Label>Internal notes</Label>
+                <Textarea
+                  value={form.notes}
+                  onChange={(e) => update("notes", e.target.value)}
+                  rows={3}
+                />
+              </div>
+            </section>
+
+            <section className="grid sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-3">
+                <h3 className="font-semibold">Pass allocations</h3>
+              </div>
+              <div>
+                <Label>Free VIP passes</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.vipAllocation}
+                  onChange={(e) => update("vipAllocation", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>VIP max per booking</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={form.vipMaxPerBooking}
+                  onChange={(e) => update("vipMaxPerBooking", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Sponsor staff passes</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={form.staffAllocation}
+                  onChange={(e) => update("staffAllocation", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Private VIP code</Label>
+                <Input
+                  value={form.vipCode}
+                  onChange={(e) => {
+                    setCodesEdited(true);
+                    update("vipCode", codeFromCompany(e.target.value));
+                  }}
+                />
+              </div>
+              <div>
+                <Label>Public 20% code</Label>
+                <Input
+                  value={form.publicCode}
+                  onChange={(e) => {
+                    setCodesEdited(true);
+                    update("publicCode", codeFromCompany(e.target.value));
+                  }}
+                />
+              </div>
+              <p className="sm:col-span-3 text-xs text-muted-foreground">
+                Both codes are Workforce-only. The VIP code is capped; the public code is unlimited
+                and applies after group discount.
+              </p>
+            </section>
+
+            <section className="grid md:grid-cols-2 gap-4">
+              <div className="md:col-span-2">
+                <h3 className="font-semibold">Primary contact</h3>
+              </div>
+              <div>
+                <Label>First name</Label>
+                <Input
+                  value={form.primaryFirstName}
+                  onChange={(e) => update("primaryFirstName", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Last name</Label>
+                <Input
+                  value={form.primaryLastName}
+                  onChange={(e) => update("primaryLastName", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Job title</Label>
+                <Input
+                  value={form.primaryJobTitle}
+                  onChange={(e) => update("primaryJobTitle", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Work email</Label>
+                <Input
+                  type="email"
+                  value={form.primaryEmail}
+                  onChange={(e) => update("primaryEmail", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Phone</Label>
+                <Input
+                  value={form.primaryPhone}
+                  onChange={(e) => update("primaryPhone", e.target.value)}
+                />
+              </div>
+              <div className="md:col-span-2 pt-3">
+                <h4 className="text-sm font-semibold">Onsite contact (optional)</h4>
+              </div>
+              <div>
+                <Label>First name</Label>
+                <Input
+                  value={form.onsiteFirstName}
+                  onChange={(e) => update("onsiteFirstName", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Last name</Label>
+                <Input
+                  value={form.onsiteLastName}
+                  onChange={(e) => update("onsiteLastName", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input
+                  type="email"
+                  value={form.onsiteEmail}
+                  onChange={(e) => update("onsiteEmail", e.target.value)}
+                />
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h3 className="font-semibold">Session entitlements</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Add every contracted Quickfire, speaking slot or other session separately. They
+                    are never inferred from the package name.
+                  </p>
+                </div>
+                <Button type="button" variant="outline" onClick={addSessionEntitlement}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  {form.sessions.length === 0 ? "Add session" : "Add another session"}
+                </Button>
+              </div>
+
+              {form.sessions.length === 0 && (
+                <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  No session slots are included in this agreement.
+                </div>
+              )}
+
+              <div className="space-y-4">
+                {form.sessions.map((session, index) => {
+                  const typeId = `${session.clientId}-type`;
+                  const labelId = `${session.clientId}-label`;
+                  const placeholder =
+                    session.type === "quickfire"
+                      ? "e.g. 10-minute Quickfire"
+                      : session.type === "keynote"
+                        ? "e.g. 30-minute main-stage speaking slot"
+                        : "e.g. Panel, workshop or breakout slot";
+                  return (
+                    <Card key={session.clientId} className="p-4 space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-semibold">Session {index + 1}</p>
+                          <p className="text-xs text-muted-foreground">
+                            This will appear as a separate submission in the sponsor workspace.
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeSessionEntitlement(session.clientId)}
+                          aria-label={`Remove session ${index + 1}`}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                      <div className="grid md:grid-cols-2 gap-4">
+                        <div>
+                          <Label htmlFor={typeId}>Session type</Label>
+                          <Select
+                            value={session.type}
+                            onValueChange={(value) =>
+                              updateSessionEntitlement(session.clientId, {
+                                type: value as SponsorSessionEntitlementDraft["type"],
+                              })
+                            }
+                          >
+                            <SelectTrigger id={typeId}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="quickfire">Quickfire</SelectItem>
+                              <SelectItem value="keynote">Keynote / main-stage slot</SelectItem>
+                              <SelectItem value="other">Speaking slot / other</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div>
+                          <Label htmlFor={labelId}>Entitlement label</Label>
+                          <Input
+                            id={labelId}
+                            value={session.entitlementLabel}
+                            onChange={(e) =>
+                              updateSessionEntitlement(session.clientId, {
+                                entitlementLabel: e.target.value,
+                              })
+                            }
+                            placeholder={placeholder}
+                            maxLength={250}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={session.headshotRequired}
+                            onChange={(e) =>
+                              updateSessionEntitlement(session.clientId, {
+                                headshotRequired: e.target.checked,
+                              })
+                            }
+                          />{" "}
+                          Headshot required
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={session.takeawaysRequired}
+                            onChange={(e) =>
+                              updateSessionEntitlement(session.clientId, {
+                                takeawaysRequired: e.target.checked,
+                              })
+                            }
+                          />{" "}
+                          Takeaways required
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={session.slidesRequired}
+                            onChange={(e) =>
+                              updateSessionEntitlement(session.clientId, {
+                                slidesRequired: e.target.checked,
+                              })
+                            }
+                          />{" "}
+                          Slides required
+                        </label>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="grid sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-3">
+                <h3 className="font-semibold">Deliverables and deadlines</h3>
+                <p className="text-sm text-muted-foreground">
+                  Only mark items required when they are part of this sponsor's agreement.
+                </p>
+              </div>
+              <div className="sm:col-span-3 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.assetsRequired}
+                    onChange={(e) => update("assetsRequired", e.target.checked)}
+                  />{" "}
+                  Brand/content assets
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.logisticsRequired}
+                    onChange={(e) => update("logisticsRequired", e.target.checked)}
+                  />{" "}
+                  Logistics
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.onsiteContactsRequired}
+                    onChange={(e) => update("onsiteContactsRequired", e.target.checked)}
+                  />{" "}
+                  Onsite contact
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.communitySocialRequired}
+                    onChange={(e) => update("communitySocialRequired", e.target.checked)}
+                  />{" "}
+                  Community Social details
+                </label>
+              </div>
+              <div>
+                <Label>Session and speaker</Label>
+                <Input
+                  type="date"
+                  value={form.sessionDeadline}
+                  onChange={(e) => update("sessionDeadline", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Assets</Label>
+                <Input
+                  type="date"
+                  value={form.assetDeadline}
+                  onChange={(e) => update("assetDeadline", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Logistics</Label>
+                <Input
+                  type="date"
+                  value={form.logisticsDeadline}
+                  onChange={(e) => update("logisticsDeadline", e.target.value)}
+                />
+              </div>
+            </section>
+
+            {error && (
+              <div className="rounded-md bg-rose-50 border border-rose-200 p-3 text-sm text-rose-800">
+                {error}
+              </div>
+            )}
+          </div>
+          <div className="sticky bottom-0 bg-white border-t px-6 py-4 flex justify-end gap-3">
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={saving}>
+              {saving ? "Saving…" : "Save draft sponsor"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function AdminSponsors() {
-  const client = useQueryClient();
-  const sponsors = useListSponsors({ query: { queryKey: getListSponsorsQueryKey() } });
-  const packages = useListSponsorPackages({ query: { queryKey: getListSponsorPackagesQueryKey() } });
-  const readiness = useGetScannerReadiness({ query: { queryKey: getGetScannerReadinessQueryKey() } });
-  const exportQuery = useExportScannerBadges({ query: { queryKey: getExportScannerBadgesQueryKey(), enabled: false } });
-  const createSponsor = useCreateSponsor();
-  const createPackage = useCreateSponsorPackage();
-  const updatePackage = useUpdateSponsorPackage();
-  const createInvite = useCreateSponsorInvite();
-  const updateSponsor = useUpdateSponsor();
-  const createTask = useCreateSponsorTask();
-  const decideRequest = useDecideSponsorPassRequest();
-  const reviewAsset = useReviewSponsorAsset();
-  const [company, setCompany] = useState("");
-  const [packageId, setPackageId] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [packageName, setPackageName] = useState("");
-  const [packageDescription, setPackageDescription] = useState("");
-  const [passRows, setPassRows] = useState("");
-  const [sessionRows, setSessionRows] = useState("");
-  const [packageActive, setPackageActive] = useState(true);
-  const [invitation, setInvitation] = useState("");
-  const [notice, setNotice] = useState("");
-  const [assetId, setAssetId] = useState("");
-  const [assetSponsorId, setAssetSponsorId] = useState("");
-  const [assetNote, setAssetNote] = useState("");
-  const [editingPackage, setEditingPackage] = useState<number | null>(null);
-  const [reviewStatus, setReviewStatus] = useState<"approved" | "changes_requested" | "rejected">("approved");
-  const sponsorRows = useMemo(() => sponsors.data ?? [], [sponsors.data]);
-  const packageRows = useMemo(() => packages.data ?? [], [packages.data]);
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: getListSponsorsQueryKey() });
-    void client.invalidateQueries({ queryKey: getListSponsorPackagesQueryKey() });
-  };
-  const submitSponsor = (event: FormEvent) => {
-    event.preventDefault();
-    const selected = Number(packageId);
-    if (!company.trim() || !contactName.trim() || !contactEmail.trim() || !Number.isFinite(selected)) return;
-    createSponsor.mutate({ data: { company: company.trim(), packageId: selected, contacts: [{ role: "primary", name: contactName.trim(), email: contactEmail.trim() }] } }, {
-      onSuccess: () => { setCompany(""); setContactName(""); setContactEmail(""); setNotice("Sponsor record created."); refresh(); },
-      onError: () => setNotice("Sponsor could not be created. Check the details and try again."),
-    });
-  };
-  const submitPackage = (event: FormEvent) => {
-    event.preventDefault();
-    const input: SponsorPackageInput = {
-      name: packageName.trim(),
-      description: packageDescription.trim() || null,
-      passEntitlements: parseLines(passRows, "passLabel"),
-      sessionEntitlements: parseLines(sessionRows, "sessionType"),
-      isActive: packageActive,
-    };
-    if (!input.name) return;
-    const hasInvalidRow = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean).some((line) => {
-      const [label, quantity] = line.split("|");
-      return !label?.trim() || !quantity?.trim() || !Number.isInteger(Number(quantity)) || Number(quantity) < 0;
-    });
-    if (hasInvalidRow(passRows) || hasInvalidRow(sessionRows)) { setNotice("Each entitlement must use a label and a whole-number quantity separated by |."); return; }
-    const options = { onSuccess: () => { setPackageName(""); setPackageDescription(""); setPassRows(""); setSessionRows(""); setPackageActive(true); setEditingPackage(null); setNotice("Package settings saved."); refresh(); }, onError: () => setNotice("Package settings could not be saved.") };
-    if (editingPackage !== null) updatePackage.mutate({ packageId: editingPackage, data: input }, options);
-    else createPackage.mutate({ data: input }, options);
-  };
-  const sendInvite = (id: number, role: "coordinator" | "rep", name: string, email: string) => {
-    if (!name.trim() || !email.trim()) { setNotice("Enter a name and email before creating an invitation."); return; }
-    createInvite.mutate({ sponsorId: id, data: { name: name.trim(), email: email.trim(), role } }, {
-      onSuccess: (result) => { setInvitation(result.inviteUrl); setNotice("One-time invitation created. Copy it to share securely."); },
-      onError: () => setNotice("Invitation could not be created."),
-    });
-  };
-  const downloadBadges = async () => {
-    const result = await exportQuery.refetch();
-    if (result.data) {
-      const blob = new Blob([result.data], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url; link.download = "hras-2026-named-badges.csv"; link.click(); URL.revokeObjectURL(url);
-    }
-  };
-  const copyInvite = async () => {
-    try { await navigator.clipboard.writeText(new URL(invitation, window.location.origin).toString()); setNotice("Invitation link copied."); }
-    catch { setNotice("Copy is unavailable in this browser. Select and copy the invitation URL."); }
-  };
-  const decide = (sponsorId: number, requestId: number, decision: "approved" | "declined") => {
-    if (!window.confirm(`Confirm ${decision === "approved" ? "approval" : "declining"} this pass request?`)) return;
-    decideRequest.mutate({ sponsorId, requestId, data: { decision } }, { onSuccess: refresh, onError: () => setNotice("Decision was not saved. Try again.") });
-  };
-  const reviewAssetAction = (event: FormEvent) => {
-    event.preventDefault();
-    if (!assetSponsorId || !assetId.trim()) return;
-    if (!window.confirm(`Confirm asset review: ${reviewStatus.replaceAll("_", " ")}?`)) return;
-    reviewAsset.mutate({ sponsorId: Number(assetSponsorId), assetId: assetId.trim(), data: { status: reviewStatus, reviewNote: assetNote.trim() || null } }, { onSuccess: () => { setAssetId(""); setAssetNote(""); setNotice("Asset review saved."); }, onError: () => setNotice("Asset review could not be saved.") });
-  };
-  return <AdminLayout title="Sponsors & representatives">
-    <div className="hras-admin-page">
-      <div className="hras-page-heading"><div><div className="hras-kicker">HRAS 2026 · PARTNERS</div><h1>Sponsors &amp; representatives</h1><p>Set up partner packages, coordinate passes and keep event readiness in view.</p></div></div>
-      {notice && <Notice kind={notice.includes("could not") || notice.includes("not saved") ? "error" : "success"}>{notice}</Notice>}
-      {invitation && <Panel title="Invitation ready" eyebrow="PRIVATE LINK"><div className="hras-invite-copy"><code>{invitation}</code><Button testId="button-copy-invite" onClick={copyInvite}><Copy size={14}/>Copy invitation</Button></div><p className="hras-muted">This is a one-time link. Share it directly with the invited person.</p></Panel>}
-      <div className="hras-metrics">
-        <div className="hras-metric"><span>Sponsors</span><strong>{sponsors.isLoading ? "—" : sponsorRows.length}</strong></div>
-        <div className="hras-metric"><span>Named attendees</span><strong>{readiness.data?.namedAttendees ?? (readiness.isLoading ? "—" : "0")}</strong></div>
-        <div className="hras-metric"><span>Awaiting details</span><strong>{readiness.data?.awaitingDetails ?? "—"}</strong></div>
-        <div className="hras-metric"><span>Scanner reps</span><strong>{readiness.data?.sponsorReps ?? "—"}</strong></div>
-      </div>
-      <div className="hras-grid">
-        <div className="hras-col-5"><Panel title={editingPackage ? "Edit package" : "Package setup"} eyebrow="ORGANISER DEFINED">
-          <form className="hras-form" onSubmit={submitPackage}>
-            <Field label="Package name"><input required value={packageName} onChange={(e) => setPackageName(e.target.value)} data-testid="input-package-name" /></Field>
-            <Field label="Description"><textarea value={packageDescription} onChange={(e) => setPackageDescription(e.target.value)} data-testid="input-package-description" /></Field>
-            <Field label="Pass entitlements" hint="One per line: pass label | quantity. Enter only organiser-approved entitlements."><textarea placeholder="Pass label | quantity" value={passRows} onChange={(e) => setPassRows(e.target.value)} data-testid="input-package-passes" /></Field>
-            <Field label="Session entitlements" hint="One per line: session type | quantity."><textarea placeholder="Session type | quantity" value={sessionRows} onChange={(e) => setSessionRows(e.target.value)} data-testid="input-package-sessions" /></Field>
-            <label className="hras-checkbox"><input type="checkbox" checked={packageActive} onChange={(e) => setPackageActive(e.target.checked)} data-testid="checkbox-package-active"/><span>Available for new sponsor records</span></label>
-            <div className="hras-button-row"><Button type="submit" testId="button-save-package" disabled={createPackage.isPending || updatePackage.isPending}>{editingPackage ? "Save package" : "Add package"}</Button>{editingPackage !== null && <Button quiet testId="button-cancel-package-edit" onClick={() => { setEditingPackage(null); setPackageName(""); setPackageDescription(""); setPassRows(""); setSessionRows(""); }}>Cancel</Button>}</div>
-          </form>
-          <div className="hras-divider"/>
-          <div className="hras-list">
-            {packages.isLoading ? <LoadingBlock label="Loading packages"/> : packages.isError ? <ErrorBlock message="Packages are unavailable." retry={() => void packages.refetch()}/> : packageRows.length === 0 ? <EmptyBlock title="No packages yet" detail="Add organiser-defined package settings to begin."/> : packageRows.map((item) => <div className="hras-list-row" key={item.id} data-testid={`package-${item.id}`}><div><div className="hras-row-title">{item.name} {!item.isActive && <Status>paused</Status>}</div><div className="hras-subtext">{item.passEntitlements.map((x) => `${x.passLabel} · ${x.quantity}`).join(" / ") || "No pass entitlement"}{item.sessionEntitlements.length > 0 ? ` · ${item.sessionEntitlements.map((x) => `${x.sessionType} · ${x.quantity}`).join(" / ")}` : ""}</div></div><Button quiet className="small" testId={`button-edit-package-${item.id}`} onClick={() => { setEditingPackage(item.id); setPackageName(item.name); setPackageDescription(item.description ?? ""); setPassRows(item.passEntitlements.map((x) => `${x.passLabel} | ${x.quantity}`).join("\n")); setSessionRows(item.sessionEntitlements.map((x) => `${x.sessionType} | ${x.quantity}`).join("\n")); setPackageActive(item.isActive); }}>Edit</Button></div>)}
-          </div>
-        </Panel></div>
-        <div className="hras-col-7"><Panel title="Add a sponsor" eyebrow="SPONSOR DIRECTORY">
-          <form className="hras-form" onSubmit={submitSponsor}>
-            <div className="hras-form-row"><Field label="Company"><input required value={company} onChange={(e) => setCompany(e.target.value)} data-testid="input-sponsor-company"/></Field><Field label="Package"><select required value={packageId} onChange={(e) => setPackageId(e.target.value)} data-testid="select-sponsor-package"><option value="">Select a configured package</option>{packageRows.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></div>
-            <div className="hras-form-row"><Field label="Primary contact"><input required value={contactName} onChange={(e) => setContactName(e.target.value)} data-testid="input-contact-name"/></Field><Field label="Contact email"><input required type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} data-testid="input-contact-email"/></Field></div>
-            <Button type="submit" testId="button-create-sponsor" disabled={createSponsor.isPending || !packageRows.some((p) => p.isActive)}><Plus size={15}/>Create sponsor record</Button>
-          </form>
-          <div className="hras-divider"/>
-          {sponsors.isLoading ? <LoadingBlock label="Loading sponsors"/> : sponsors.isError ? <ErrorBlock message="Sponsor records are unavailable." retry={() => void sponsors.refetch()}/> : sponsorRows.length === 0 ? <EmptyBlock title="No sponsors in the directory" detail="Create a sponsor record once an organiser package is configured."/> : <div className="hras-list">{sponsorRows.map((sponsor) => <SponsorRecord key={sponsor.id} sponsor={sponsor} sendInvite={sendInvite} decide={decide}
-            updateStatus={(status) => updateSponsor.mutate({ sponsorId: sponsor.id, data: { status } }, { onSuccess: refresh, onError: () => setNotice("Sponsor status could not be updated.") })}
-            addTask={(taskKey, label, dueAt) => createTask.mutate({ sponsorId: sponsor.id, data: { taskKey: taskKey || `task-${crypto.randomUUID()}`, label, dueAt: dueAt ? new Date(`${dueAt}T23:59:59`).toISOString() : null } }, { onSuccess: () => { setNotice("Logistics task added."); refresh(); }, onError: () => setNotice("Logistics task could not be added.") })}
-          />)}</div>}
-        </Panel></div>
-        <div className="hras-col-7"><Panel title="Pass request decisions" eyebrow="REVIEW QUEUE">
-          {sponsors.isLoading ? <LoadingBlock/> : sponsorRows.flatMap((sponsor) => sponsor.passRequests.filter((request) => request.status === "pending").map((request) => ({ sponsor, request }))).length === 0 ? <EmptyBlock title="No pass requests to review" detail="Pending requests will appear here for organiser decision."/> :
-            <div className="hras-list">{sponsorRows.flatMap((sponsor) => sponsor.passRequests.filter((r) => r.status === "pending").map((request) => <div className="hras-list-row" key={`${sponsor.id}-${request.id}`} data-testid={`pass-request-${request.id}`}><div><div className="hras-row-title">{sponsor.company} · {request.quantity} {request.passLabel}</div><div className="hras-subtext">{request.reason}</div></div><div className="hras-button-row"><Button className="small" testId={`button-approve-request-${request.id}`} onClick={() => decide(sponsor.id, request.id, "approved")}>Approve</Button><Button quiet className="small" testId={`button-decline-request-${request.id}`} onClick={() => decide(sponsor.id, request.id, "declined")}>Decline</Button></div></div>))}</div>}
-        </Panel></div>
-        <div className="hras-col-5"><Panel title="Scanner & badge readiness" eyebrow="ON-SITE CHECK">
-          {readiness.isLoading ? <LoadingBlock label="Checking scanner readiness"/> : readiness.isError ? <ErrorBlock message="Readiness could not be checked." retry={() => void readiness.refetch()}/> : <><div className="hras-notice info">Event key <strong>{readiness.data?.eventKey}</strong>. Named attendee records are ready for the scanner when badge codes are issued.</div><div className="hras-list">{[["Active registrations",readiness.data?.activeRegistrations],["Named attendees",readiness.data?.namedAttendees],["Awaiting details",readiness.data?.awaitingDetails],["Badge codes",readiness.data?.badgeCodes],["Sponsor reps",readiness.data?.sponsorReps]].map(([label,value]) => <div className="hras-list-row" key={String(label)}><span className="hras-subtext">{label}</span><strong className="hras-count">{value ?? 0}</strong></div>)}</div></>}
-          <div className="hras-divider"/><Button quiet testId="button-export-named-badges" onClick={downloadBadges} disabled={exportQuery.isFetching}><Download size={14}/>{exportQuery.isFetching ? "Preparing export…" : "Export named badges"}</Button>
-          {exportQuery.isError && <div className="hras-subtext" role="alert">The named badge export could not be prepared. Try again.</div>}
-        </Panel></div>
-        <div className="hras-col-5"><Panel title="Asset review" eyebrow="SPONSOR FILES">
-          <p className="hras-subtext">Review a submitted sponsor asset by its sponsor and asset reference. Asset identifiers are available in the sponsor workspace.</p>
-          <form className="hras-form" onSubmit={reviewAssetAction}>
-            <Field label="Sponsor"><select required value={assetSponsorId} onChange={(e) => setAssetSponsorId(e.target.value)} data-testid="select-asset-sponsor"><option value="">Choose sponsor</option>{sponsorRows.map((s) => <option key={s.id} value={s.id}>{s.company}</option>)}</select></Field>
-            <Field label="Asset ID"><input required value={assetId} onChange={(e) => setAssetId(e.target.value)} data-testid="input-asset-id"/></Field>
-            <Field label="Review outcome"><select value={reviewStatus} onChange={(e) => setReviewStatus(e.target.value as typeof reviewStatus)} data-testid="select-asset-review-status"><option value="approved">Approved</option><option value="changes_requested">Changes requested</option><option value="rejected">Rejected</option></select></Field>
-            <Field label="Review note"><textarea value={assetNote} onChange={(e) => setAssetNote(e.target.value)} data-testid="input-asset-review-note"/></Field>
-            <Button type="submit" testId="button-submit-asset-review" disabled={reviewAsset.isPending}>Save review</Button>
-          </form>
-        </Panel></div>
-      </div>
-    </div>
-  </AdminLayout>;
-}
+  const [, navigate] = useLocation();
+  const [sponsors, setSponsors] = useState<SponsorSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<"all" | SponsorStatus>("all");
+  const [creating, setCreating] = useState(false);
 
-function SponsorRecord({ sponsor, sendInvite, decide, updateStatus, addTask }: { sponsor: import("@workspace/api-client-react").AdminSponsor; sendInvite: (id: number, role: "coordinator" | "rep", name: string, email: string) => void; decide: (sponsorId: number, requestId: number, decision: "approved" | "declined") => void; updateStatus: (status: "draft" | "active" | "paused" | "archived") => void; addTask: (taskKey: string, label: string, dueAt?: string) => void }) {
-  const [name, setName] = useState(sponsor.contacts[0]?.name ?? "");
-  const [email, setEmail] = useState(sponsor.contacts[0]?.email ?? "");
-  const [role, setRole] = useState<"coordinator" | "rep">("coordinator");
-  const [taskLabel, setTaskLabel] = useState("");
-  const [taskDue, setTaskDue] = useState("");
-  return <div className="hras-sponsor-card" data-testid={`sponsor-record-${sponsor.id}`}>
-    <div className="hras-sponsor-title"><div><div className="hras-row-title">{sponsor.company}</div><div className="hras-subtext">{sponsor.packageName ?? "No package"} · {sponsor.staff.length} named passes · {sponsor.sessions.length} sessions</div></div><Status>{sponsor.status}</Status></div>
-    <div className="hras-admin-sponsor-tools"><label>Status<select aria-label={`Sponsor status for ${sponsor.company}`} value={sponsor.status} onChange={(e) => { const status = e.target.value as "draft" | "active" | "paused" | "archived"; if (status === sponsor.status || window.confirm(`Change ${sponsor.company} to ${status}?`)) updateStatus(status); }} data-testid={`select-sponsor-status-${sponsor.id}`}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option><option value="archived">Archived</option></select></label></div>
-    <div className="hras-sponsor-entitlements">{sponsor.passEntitlements.map((item) => <span key={item.passLabel}>{item.passLabel} <b>{item.assigned}/{item.quantity}</b></span>)}</div>
-    {sponsor.sessions.map((session) => <div className="hras-subtext" key={session.id}>Session · {session.title} <Status>{session.status}</Status></div>)}
-    {sponsor.passRequests.filter((r) => r.status !== "pending").map((r) => <div className="hras-subtext" key={r.id}>Request #{r.id}: {r.status} — {r.decisionNote || "No organiser note"}</div>)}
-    <form className="hras-invite-form" onSubmit={(e) => { e.preventDefault(); if (!taskLabel.trim()) return; addTask(taskLabel.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100), taskLabel.trim(), taskDue); setTaskLabel(""); setTaskDue(""); }}>
-      <input aria-label={`Logistics task for ${sponsor.company}`} value={taskLabel} onChange={(e) => setTaskLabel(e.target.value)} placeholder="Add logistics task" data-testid={`input-sponsor-task-${sponsor.id}`}/>
-      <input aria-label={`Task deadline for ${sponsor.company}`} type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} data-testid={`input-sponsor-task-due-${sponsor.id}`}/>
-      <Button type="submit" className="small" testId={`button-add-sponsor-task-${sponsor.id}`}>Add task</Button>
-    </form>
-    <form className="hras-invite-form" onSubmit={(e) => { e.preventDefault(); sendInvite(sponsor.id, role, name, email); }}>
-      <input aria-label={`Invite name for ${sponsor.company}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" data-testid={`input-invite-name-${sponsor.id}`}/>
-      <input aria-label={`Invite email for ${sponsor.company}`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" data-testid={`input-invite-email-${sponsor.id}`}/>
-      <select aria-label="Invitation role" value={role} onChange={(e) => setRole(e.target.value as typeof role)} data-testid={`select-invite-role-${sponsor.id}`}><option value="coordinator">Coordinator</option><option value="rep">Rep</option></select>
-      <Button type="submit" className="small" testId={`button-create-invite-${sponsor.id}`}><Send size={13}/>Invite</Button>
-    </form>
-  </div>;
+  useEffect(() => {
+    setLoading(true);
+    const query = new URLSearchParams();
+    if (status !== "all") query.set("status", status);
+    if (search.trim()) query.set("search", search.trim());
+    const timer = window.setTimeout(() => {
+      adminJson<{ sponsors: SponsorSummary[] }>(`/api/admin/sponsors?${query}`)
+        .then((data) => {
+          setSponsors(data.sponsors);
+          setError("");
+        })
+        .catch((caught) =>
+          setError(caught instanceof Error ? caught.message : "Sponsors could not be loaded"),
+        )
+        .finally(() => setLoading(false));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [search, status]);
+
+  const totals = useMemo(
+    () => ({
+      confirmed: sponsors.filter((item) => item.status === "confirmed").length,
+      vipRemaining: sponsors.reduce(
+        (sum, item) => sum + Math.max(0, item.vipAllocation - item.vipUsed),
+        0,
+      ),
+      attention: sponsors.reduce((sum, item) => sum + item.needsAttention, 0),
+    }),
+    [sponsors],
+  );
+
+  return (
+    <AdminLayout title="Sponsors">
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between">
+          <div>
+            <p className="text-muted-foreground">
+              Passes, people, content, files and deadlines in one place.
+            </p>
+          </div>
+          <Button onClick={() => setCreating(true)}>
+            <Plus className="h-4 w-4 mr-2" /> Add sponsor
+          </Button>
+        </div>
+
+        <div className="grid sm:grid-cols-3 gap-4">
+          <Card className="p-5">
+            <p className="text-xs uppercase font-bold text-muted-foreground">Confirmed sponsors</p>
+            <p className="text-3xl font-bold mt-1">{totals.confirmed}</p>
+          </Card>
+          <Card className="p-5">
+            <p className="text-xs uppercase font-bold text-muted-foreground">
+              VIP passes remaining
+            </p>
+            <p className="text-3xl font-bold mt-1">{totals.vipRemaining}</p>
+          </Card>
+          <Card className={`p-5 ${totals.attention ? "border-amber-300 bg-amber-50" : ""}`}>
+            <p className="text-xs uppercase font-bold text-muted-foreground">Needs attention</p>
+            <p className="text-3xl font-bold mt-1">{totals.attention}</p>
+          </Card>
+        </div>
+
+        <SponsorAttention />
+        <Card className="p-4 flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search company"
+            />
+          </div>
+          <Select value={status} onValueChange={(value) => setStatus(value as typeof status)}>
+            <SelectTrigger className="sm:w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Card>
+
+        {error && (
+          <div className="rounded-md bg-rose-50 border border-rose-200 p-4 text-rose-800">
+            {error}
+          </div>
+        )}
+        <Card className="overflow-hidden">
+          <div className="divide-y">
+            {sponsors.map((sponsor) => (
+              <button
+                key={sponsor.id}
+                onClick={() => navigate(`/admin/sponsors/${sponsor.id}`)}
+                className="w-full text-left p-5 hover:bg-blue-50/50 transition-colors grid md:grid-cols-[minmax(220px,1.4fr)_1fr_1fr_1fr_auto] gap-4 items-center"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 bg-primary/10 rounded-md flex items-center justify-center">
+                    <Building2 className="h-5 w-5 text-primary" />
+                  </div>
+                  <div>
+                    <p className="font-semibold">{sponsor.company}</p>
+                    <p className="text-sm text-muted-foreground">{sponsor.packageLabel}</p>
+                  </div>
+                </div>
+                <div>
+                  <Badge className={statusClass(sponsor.status)}>
+                    {STATUS_LABELS[sponsor.status]}
+                  </Badge>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">VIP use</p>
+                  <p className="font-semibold">
+                    {sponsor.vipUsed} / {sponsor.vipAllocation}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Staff</p>
+                  <p className="font-semibold">
+                    {sponsor.staffUsed} / {sponsor.staffAllocation}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 justify-end">
+                  {sponsor.needsAttention > 0 && (
+                    <span className="inline-flex items-center gap-1 text-sm text-amber-700">
+                      <CircleAlert className="h-4 w-4" /> {sponsor.needsAttention}
+                    </span>
+                  )}
+                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                </div>
+              </button>
+            ))}
+            {!loading && sponsors.length === 0 && (
+              <div className="p-12 text-center">
+                <Users className="h-8 w-8 mx-auto text-muted-foreground mb-3" />
+                <p className="font-semibold">No sponsors found</p>
+                <p className="text-sm text-muted-foreground">
+                  Add the first sponsor or change the filters.
+                </p>
+              </div>
+            )}
+            {loading && (
+              <div className="p-12 text-center text-muted-foreground">Loading sponsors…</div>
+            )}
+          </div>
+        </Card>
+      </div>
+      {creating && <SponsorCreatePanel onClose={() => setCreating(false)} />}
+    </AdminLayout>
+  );
 }

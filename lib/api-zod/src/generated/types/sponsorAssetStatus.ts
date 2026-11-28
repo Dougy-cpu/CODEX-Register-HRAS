@@ -9,8 +9,7 @@
 export type SponsorAssetStatus = (typeof SponsorAssetStatus)[keyof typeof SponsorAssetStatus];
 
 export const SponsorAssetStatus = {
-  pending_review: "pending_review",
-  approved: "approved",
-  changes_requested: "changes_requested",
-  rejected: "rejected",
+  active: "active",
+  archived: "archived",
+  missing: "missing",
 } as const;
