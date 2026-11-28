@@ -12,6 +12,8 @@ import {
   Settings,
   LogOut,
   Activity,
+  Handshake,
+  WalletCards,
 } from "lucide-react";
 
 interface AdminLayoutProps {
@@ -47,6 +49,8 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
     { href: "/admin/discount-tiers", label: "Discounts", icon: Percent },
     { href: "/admin/emails", label: "Emails", icon: Mail },
     { href: "/admin/activity", label: "Activity", icon: Activity },
+    { href: "/admin/sponsors", label: "Sponsors", icon: Handshake },
+    { href: "/admin/payment-recovery", label: "Payment recovery", icon: WalletCards },
     { href: "/admin/notifications", label: "Notifications", icon: Bell },
     { href: "/admin/passes", label: "Tickets", icon: Ticket },
     { href: "/admin/settings", label: "Settings", icon: Settings },
@@ -69,6 +73,7 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
             <Link
               key={item.href}
               href={item.href}
+              data-testid={`link-admin-${item.href.slice(1).replaceAll("/", "-")}`}
               className="flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-md hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
             >
               <item.icon className="w-5 h-5" />
@@ -79,6 +84,7 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
         <div className="p-4 border-t border-white/10">
           <button
             onClick={handleLogout}
+            data-testid="button-admin-logout"
             className="flex w-full items-center gap-3 px-4 py-3 text-sm font-medium rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
           >
             <LogOut className="w-5 h-5" />

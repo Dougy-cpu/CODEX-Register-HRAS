@@ -5,6 +5,717 @@
  * HR Analytics Summit Conference Registration API
  * OpenAPI spec version: 0.1.0
  */
+export interface SponsorPassEntitlement {
+  passLabel: string;
+  quantity: number;
+  assigned: number;
+  available: number;
+}
+
+export type SponsorPackagePassEntitlementsItem = {
+  passLabel: string;
+  quantity: number;
+};
+
+export type SponsorPackageSessionEntitlementsItem = {
+  sessionType: string;
+  quantity: number;
+};
+
+export interface SponsorPackage {
+  id: number;
+  name: string;
+  /** @nullable */
+  description?: string | null;
+  isActive: boolean;
+  passEntitlements: SponsorPackagePassEntitlementsItem[];
+  sessionEntitlements: SponsorPackageSessionEntitlementsItem[];
+}
+
+export type SponsorPackageInputPassEntitlementsItem = {
+  /**
+   * @minLength 1
+   * @maxLength 120
+   */
+  passLabel: string;
+  /**
+   * @minimum 0
+   * @maximum 500
+   */
+  quantity: number;
+};
+
+export type SponsorPackageInputSessionEntitlementsItem = {
+  /**
+   * @minLength 1
+   * @maxLength 120
+   */
+  sessionType: string;
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  quantity: number;
+};
+
+export interface SponsorPackageInput {
+  /**
+   * @minLength 1
+   * @maxLength 160
+   */
+  name: string;
+  /**
+   * @maxLength 2000
+   * @nullable
+   */
+  description?: string | null;
+  isActive?: boolean;
+  passEntitlements: SponsorPackageInputPassEntitlementsItem[];
+  sessionEntitlements: SponsorPackageInputSessionEntitlementsItem[];
+}
+
+export interface SponsorSessionEntitlement {
+  sessionType: string;
+  quantity: number;
+  assigned: number;
+  available: number;
+}
+
+export type SponsorContactRole = (typeof SponsorContactRole)[keyof typeof SponsorContactRole];
+
+export const SponsorContactRole = {
+  primary: "primary",
+  onsite: "onsite",
+  billing: "billing",
+  other: "other",
+} as const;
+
+export interface SponsorContact {
+  id: number;
+  role: SponsorContactRole;
+  name: string;
+  email: string;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+}
+
+export type SponsorMemberRole = (typeof SponsorMemberRole)[keyof typeof SponsorMemberRole];
+
+export const SponsorMemberRole = {
+  coordinator: "coordinator",
+  rep: "rep",
+} as const;
+
+export interface SponsorMember {
+  id: number;
+  sponsorId: number;
+  role: SponsorMemberRole;
+  name: string;
+  email: string;
+  scannerCredit: number;
+  /** Short-lived anti-CSRF value held in memory by the client. */
+  csrfToken: string;
+}
+
+export type SponsorStaffStatus = (typeof SponsorStaffStatus)[keyof typeof SponsorStaffStatus];
+
+export const SponsorStaffStatus = {
+  awaiting_details: "awaiting_details",
+  confirmed: "confirmed",
+  cancelled: "cancelled",
+} as const;
+
+export interface SponsorStaff {
+  id: number;
+  entitlementId: number;
+  passLabel: string;
+  /** @nullable */
+  firstName?: string | null;
+  /** @nullable */
+  lastName?: string | null;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  company?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+  /** @nullable */
+  dietaryRequirements?: string | null;
+  status: SponsorStaffStatus;
+}
+
+export type SponsorStaffInputStatus =
+  (typeof SponsorStaffInputStatus)[keyof typeof SponsorStaffInputStatus];
+
+export const SponsorStaffInputStatus = {
+  awaiting_details: "awaiting_details",
+  confirmed: "confirmed",
+  cancelled: "cancelled",
+} as const;
+
+export interface SponsorStaffInput {
+  entitlementId: number;
+  /** @nullable */
+  firstName?: string | null;
+  /** @nullable */
+  lastName?: string | null;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  company?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+  /** @nullable */
+  dietaryRequirements?: string | null;
+  status?: SponsorStaffInputStatus;
+}
+
+export type SponsorPassRequestStatus =
+  (typeof SponsorPassRequestStatus)[keyof typeof SponsorPassRequestStatus];
+
+export const SponsorPassRequestStatus = {
+  pending: "pending",
+  approved: "approved",
+  declined: "declined",
+} as const;
+
+export interface SponsorPassRequest {
+  id: number;
+  passLabel: string;
+  quantity: number;
+  reason: string;
+  status: SponsorPassRequestStatus;
+  /** @nullable */
+  decisionNote?: string | null;
+  createdAt: string;
+}
+
+export type SponsorSessionStatus = (typeof SponsorSessionStatus)[keyof typeof SponsorSessionStatus];
+
+export const SponsorSessionStatus = {
+  draft: "draft",
+  submitted: "submitted",
+  changes_requested: "changes_requested",
+  approved: "approved",
+} as const;
+
+export interface SponsorPresenter {
+  id: number;
+  name: string;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+  /** @nullable */
+  biography?: string | null;
+}
+
+export interface SponsorSession {
+  id: number;
+  entitlementId: number;
+  title: string;
+  sessionType: string;
+  /** @nullable */
+  format?: string | null;
+  /** @nullable */
+  description?: string | null;
+  status: SponsorSessionStatus;
+  /** @nullable */
+  deadline?: string | null;
+  /** @nullable */
+  reviewNote?: string | null;
+  presenters: SponsorPresenter[];
+}
+
+export interface SponsorPresenterInput {
+  /**
+   * @minLength 1
+   * @maxLength 160
+   */
+  name: string;
+  /** @nullable */
+  email?: string | null;
+  /**
+   * @maxLength 160
+   * @nullable
+   */
+  jobTitle?: string | null;
+  /**
+   * @maxLength 4000
+   * @nullable
+   */
+  biography?: string | null;
+}
+
+export interface SponsorSessionInput {
+  entitlementId: number;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  title: string;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  sessionType: string;
+  /**
+   * @maxLength 100
+   * @nullable
+   */
+  format?: string | null;
+  /**
+   * @maxLength 5000
+   * @nullable
+   */
+  description?: string | null;
+  submitForReview?: boolean;
+}
+
+export type SponsorAssetStatus = (typeof SponsorAssetStatus)[keyof typeof SponsorAssetStatus];
+
+export const SponsorAssetStatus = {
+  pending_review: "pending_review",
+  approved: "approved",
+  changes_requested: "changes_requested",
+  rejected: "rejected",
+} as const;
+
+export interface SponsorAsset {
+  id: string;
+  /** @nullable */
+  sessionId?: number | null;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  category: string;
+  status: SponsorAssetStatus;
+  /** @nullable */
+  reviewNote?: string | null;
+  version: number;
+  createdAt: string;
+}
+
+export type SponsorAssetUploadBodyCategory =
+  (typeof SponsorAssetUploadBodyCategory)[keyof typeof SponsorAssetUploadBodyCategory];
+
+export const SponsorAssetUploadBodyCategory = {
+  logo: "logo",
+  slides: "slides",
+  handout: "handout",
+  other: "other",
+} as const;
+
+export interface SponsorAssetUploadBody {
+  file: Blob;
+  category: SponsorAssetUploadBodyCategory;
+  /** @nullable */
+  sessionId?: number | null;
+}
+
+export type ReviewSponsorAssetBodyStatus =
+  (typeof ReviewSponsorAssetBodyStatus)[keyof typeof ReviewSponsorAssetBodyStatus];
+
+export const ReviewSponsorAssetBodyStatus = {
+  approved: "approved",
+  changes_requested: "changes_requested",
+  rejected: "rejected",
+} as const;
+
+export interface ReviewSponsorAssetBody {
+  status: ReviewSponsorAssetBodyStatus;
+  /**
+   * @maxLength 2000
+   * @nullable
+   */
+  reviewNote?: string | null;
+}
+
+export interface SponsorInvite {
+  /** Relative one-time invite URL; token is in the fragment and never sent in referrers. */
+  inviteUrl: string;
+  expiresAt: string;
+}
+
+export type CreateSponsorInviteBodyRole =
+  (typeof CreateSponsorInviteBodyRole)[keyof typeof CreateSponsorInviteBodyRole];
+
+export const CreateSponsorInviteBodyRole = {
+  coordinator: "coordinator",
+  rep: "rep",
+} as const;
+
+export interface CreateSponsorInviteBody {
+  /**
+   * @minLength 1
+   * @maxLength 160
+   */
+  name: string;
+  email: string;
+  role: CreateSponsorInviteBodyRole;
+  /**
+   * @minimum 0
+   * @maximum 10000
+   */
+  scannerCredit?: number;
+}
+
+export type CreateSponsorMemberInviteBodyRole =
+  (typeof CreateSponsorMemberInviteBodyRole)[keyof typeof CreateSponsorMemberInviteBodyRole];
+
+export const CreateSponsorMemberInviteBodyRole = {
+  rep: "rep",
+} as const;
+
+export interface CreateSponsorMemberInviteBody {
+  /**
+   * @minLength 1
+   * @maxLength 160
+   */
+  name: string;
+  email: string;
+  role: CreateSponsorMemberInviteBodyRole;
+  /**
+   * @minimum 1
+   * @maximum 10000
+   */
+  scannerCredit: number;
+}
+
+export interface ConsumeSponsorInviteBody {
+  /**
+   * @minLength 40
+   * @maxLength 200
+   */
+  token: string;
+}
+
+export type CreateSponsorBodyStatus =
+  (typeof CreateSponsorBodyStatus)[keyof typeof CreateSponsorBodyStatus];
+
+export const CreateSponsorBodyStatus = {
+  draft: "draft",
+  active: "active",
+} as const;
+
+export type CreateSponsorBodyContactsItemRole =
+  (typeof CreateSponsorBodyContactsItemRole)[keyof typeof CreateSponsorBodyContactsItemRole];
+
+export const CreateSponsorBodyContactsItemRole = {
+  primary: "primary",
+  onsite: "onsite",
+  billing: "billing",
+  other: "other",
+} as const;
+
+export type CreateSponsorBodyContactsItem = {
+  role: CreateSponsorBodyContactsItemRole;
+  /** @minLength 1 */
+  name: string;
+  email: string;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+};
+
+export interface CreateSponsorBody {
+  /**
+   * @minLength 1
+   * @maxLength 240
+   */
+  company: string;
+  packageId: number;
+  status?: CreateSponsorBodyStatus;
+  contacts: CreateSponsorBodyContactsItem[];
+}
+
+export type UpdateSponsorBodyStatus =
+  (typeof UpdateSponsorBodyStatus)[keyof typeof UpdateSponsorBodyStatus];
+
+export const UpdateSponsorBodyStatus = {
+  draft: "draft",
+  active: "active",
+  paused: "paused",
+  archived: "archived",
+} as const;
+
+export interface UpdateSponsorBody {
+  status?: UpdateSponsorBodyStatus;
+  shareLeadsWithTeam?: boolean;
+}
+
+export interface CreateSponsorTaskBody {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  taskKey: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  label: string;
+  /** @nullable */
+  dueAt?: string | null;
+}
+
+export type AdminSponsorStatus = (typeof AdminSponsorStatus)[keyof typeof AdminSponsorStatus];
+
+export const AdminSponsorStatus = {
+  draft: "draft",
+  active: "active",
+  paused: "paused",
+  archived: "archived",
+} as const;
+
+export interface AdminSponsor {
+  id: number;
+  company: string;
+  status: AdminSponsorStatus;
+  /** @nullable */
+  packageId: number | null;
+  /** @nullable */
+  packageName: string | null;
+  contacts: SponsorContact[];
+  passEntitlements: SponsorPassEntitlement[];
+  sessionEntitlements: SponsorSessionEntitlement[];
+  staff: SponsorStaff[];
+  passRequests: SponsorPassRequest[];
+  sessions: SponsorSession[];
+}
+
+export type AdminSponsorList = AdminSponsor[];
+
+export type SponsorWorkspaceSponsor = {
+  id: number;
+  company: string;
+  /** @nullable */
+  packageName: string | null;
+  shareLeadsWithTeam: boolean;
+};
+
+export type SponsorWorkspaceTasksItemStatus =
+  (typeof SponsorWorkspaceTasksItemStatus)[keyof typeof SponsorWorkspaceTasksItemStatus];
+
+export const SponsorWorkspaceTasksItemStatus = {
+  not_started: "not_started",
+  in_progress: "in_progress",
+  complete: "complete",
+  overdue: "overdue",
+} as const;
+
+export type SponsorWorkspaceTasksItem = {
+  id: number;
+  label: string;
+  /** @nullable */
+  dueAt?: string | null;
+  status: SponsorWorkspaceTasksItemStatus;
+};
+
+export interface SponsorWorkspace {
+  sponsor: SponsorWorkspaceSponsor;
+  member: SponsorMember;
+  contacts: SponsorContact[];
+  passEntitlements: SponsorPassEntitlement[];
+  sessionEntitlements: SponsorSessionEntitlement[];
+  staff: SponsorStaff[];
+  passRequests: SponsorPassRequest[];
+  sessions: SponsorSession[];
+  assets: SponsorAsset[];
+  tasks: SponsorWorkspaceTasksItem[];
+}
+
+export interface RequestSponsorPassesBody {
+  passLabel: string;
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  quantity: number;
+  /**
+   * @minLength 5
+   * @maxLength 2000
+   */
+  reason: string;
+}
+
+export type DecideSponsorPassRequestBodyDecision =
+  (typeof DecideSponsorPassRequestBodyDecision)[keyof typeof DecideSponsorPassRequestBodyDecision];
+
+export const DecideSponsorPassRequestBodyDecision = {
+  approved: "approved",
+  declined: "declined",
+} as const;
+
+export interface DecideSponsorPassRequestBody {
+  decision: DecideSponsorPassRequestBodyDecision;
+  /**
+   * @maxLength 2000
+   * @nullable
+   */
+  decisionNote?: string | null;
+}
+
+export interface ScannerBootstrap {
+  eventKey: string;
+  creditsRemaining: number;
+  pendingCount: number;
+  practiceBadgeCode: string;
+  teamSharingEnabled: boolean;
+}
+
+export type ScannerSyncBodyScansItem = {
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  id: string;
+  /**
+   * @minLength 8
+   * @maxLength 64
+   */
+  badgeCode: string;
+  occurredAt: string;
+};
+
+export type ScannerSyncBodyNotesItem = {
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  id: string;
+  /**
+   * @minLength 8
+   * @maxLength 64
+   */
+  badgeCode: string;
+  /**
+   * @minLength 1
+   * @maxLength 2000
+   */
+  note: string;
+  occurredAt: string;
+};
+
+export interface ScannerSyncBody {
+  /** @maxItems 100 */
+  scans: ScannerSyncBodyScansItem[];
+  /** @maxItems 100 */
+  notes: ScannerSyncBodyNotesItem[];
+}
+
+export type ScannerSyncResultRejectedItem = {
+  id: string;
+  reason: string;
+};
+
+export interface ScannerSyncResult {
+  acceptedIds: string[];
+  duplicateIds: string[];
+  rejected: ScannerSyncResultRejectedItem[];
+  pendingCount: number;
+  rehearsalOnly: boolean;
+}
+
+export interface SponsorLeadNote {
+  id: string;
+  note: string;
+  createdAt: string;
+  authorName: string;
+}
+
+export interface SponsorLead {
+  id: number;
+  attendeeId: number;
+  name: string;
+  jobTitle: string;
+  company: string;
+  firstScannedBy: string;
+  firstScannedAt: string;
+  lastScannedAt: string;
+  scanCount: number;
+  notes: SponsorLeadNote[];
+}
+
+export interface SponsorLeadNoteBody {
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  id: string;
+  /**
+   * @minLength 1
+   * @maxLength 2000
+   */
+  note: string;
+}
+
+export interface ScannerReadiness {
+  eventKey: string;
+  activeRegistrations: number;
+  namedAttendees: number;
+  awaitingDetails: number;
+  badgeCodes: number;
+  sponsorReps: number;
+}
+
+export type RetryPaymentBodyOperation =
+  (typeof RetryPaymentBodyOperation)[keyof typeof RetryPaymentBodyOperation];
+
+export const RetryPaymentBodyOperation = {
+  resume_card: "resume_card",
+  reconcile_invoice: "reconcile_invoice",
+} as const;
+
+export interface RetryPaymentBody {
+  operation: RetryPaymentBodyOperation;
+  /**
+   * @minLength 16
+   * @maxLength 100
+   */
+  requestId: string;
+}
+
+export type RetryPaymentResultState =
+  (typeof RetryPaymentResultState)[keyof typeof RetryPaymentResultState];
+
+export const RetryPaymentResultState = {
+  checkout_ready: "checkout_ready",
+  invoice_open: "invoice_open",
+  paid: "paid",
+  already_processed: "already_processed",
+  uncertain: "uncertain",
+} as const;
+
+export interface RetryPaymentResult {
+  state: RetryPaymentResultState;
+  /** @nullable */
+  url: string | null;
+  /** @nullable */
+  providerObjectId: string | null;
+  reusedExisting: boolean;
+}
+
+export interface PaymentRecoveryRow {
+  bookingId: number;
+  /** @nullable */
+  orderReference?: string | null;
+  status: string;
+  /** @nullable */
+  paymentMethod?: string | null;
+  totalAmount: number;
+  /** @nullable */
+  latestAttemptStatus?: string | null;
+  /** @nullable */
+  latestOperation?: string | null;
+  /** @nullable */
+  providerObjectId?: string | null;
+  updatedAt: string;
+}
+
 export interface HealthStatus {
   status: string;
 }
@@ -1043,6 +1754,8 @@ export interface AdminStats {
   recentRegistrations: RegistrationSummary[];
 }
 
+export type SponsorCsrfParameter = string;
+
 export type GetBookingPricingParams = {
   promoCode?: string;
 };
@@ -1130,4 +1843,46 @@ export type UpdateRegistrationStatus502 = ErrorResponse & {
 
 export type ExportRegistrationsParams = {
   status?: string;
+};
+
+export type UpdateSponsorContactsBodyContactsItemRole =
+  (typeof UpdateSponsorContactsBodyContactsItemRole)[keyof typeof UpdateSponsorContactsBodyContactsItemRole];
+
+export const UpdateSponsorContactsBodyContactsItemRole = {
+  primary: "primary",
+  onsite: "onsite",
+  billing: "billing",
+  other: "other",
+} as const;
+
+export type UpdateSponsorContactsBodyContactsItem = {
+  role: UpdateSponsorContactsBodyContactsItemRole;
+  /** @minLength 1 */
+  name: string;
+  email: string;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  jobTitle?: string | null;
+};
+
+export type UpdateSponsorContactsBody = {
+  /**
+   * @minItems 1
+   * @maxItems 10
+   */
+  contacts: UpdateSponsorContactsBodyContactsItem[];
+};
+
+export type AcknowledgeSponsorTaskBodyStatus =
+  (typeof AcknowledgeSponsorTaskBodyStatus)[keyof typeof AcknowledgeSponsorTaskBodyStatus];
+
+export const AcknowledgeSponsorTaskBodyStatus = {
+  not_started: "not_started",
+  in_progress: "in_progress",
+  complete: "complete",
+} as const;
+
+export type AcknowledgeSponsorTaskBody = {
+  status: AcknowledgeSponsorTaskBodyStatus;
 };

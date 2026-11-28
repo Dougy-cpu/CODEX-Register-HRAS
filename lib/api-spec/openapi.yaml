@@ -28,6 +28,10 @@ tags:
     description: Admin panel operations
   - name: calendar
     description: Public iCalendar (.ics) downloads for the event and pre-event social
+  - name: sponsors
+    description: Private HRAS sponsor workspaces and organiser oversight
+  - name: scanners
+    description: Private sponsor-representative badge scanning and lead follow-up
 paths:
   /calendar/main.ics:
     get:
@@ -1468,14 +1472,1420 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  # ==================== HRAS REVIEW: SPONSOR WORKSPACES ====================
+  /admin/sponsors:
+    get:
+      operationId: listSponsors
+      tags: [sponsors]
+      summary: List sponsors and readiness (admin)
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Sponsor list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSponsorList"
+    post:
+      operationId: createSponsor
+      tags: [sponsors]
+      summary: Create a sponsor with explicit package entitlements (admin)
+      security:
+        - AdminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSponsorBody"
+      responses:
+        "201":
+          description: Sponsor created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSponsor"
+        "400":
+          description: Invalid package or entitlement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/sponsor-packages:
+    get:
+      operationId: listSponsorPackages
+      tags: [sponsors]
+      summary: List organiser-defined sponsor packages and entitlements
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Sponsor packages
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SponsorPackage" }
+    post:
+      operationId: createSponsorPackage
+      tags: [sponsors]
+      summary: Create an HRAS sponsor package
+      security:
+        - AdminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SponsorPackageInput" }
+      responses:
+        "201":
+          description: Package created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SponsorPackage" }
+
+  /admin/sponsor-packages/{packageId}:
+    patch:
+      operationId: updateSponsorPackage
+      tags: [sponsors]
+      summary: Update HRAS sponsor package entitlements
+      security:
+        - AdminToken: []
+      parameters:
+        - name: packageId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SponsorPackageInput" }
+      responses:
+        "200":
+          description: Package updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SponsorPackage" }
+        "404":
+          description: Package not found
+
+  /admin/sponsors/{sponsorId}/invites:
+    post:
+      operationId: createSponsorInvite
+      tags: [sponsors]
+      summary: Create a private sponsor coordinator or rep invite (admin)
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSponsorInviteBody"
+      responses:
+        "201":
+          description: Single-use invite created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorInvite"
+
+  /admin/sponsors/{sponsorId}:
+    patch:
+      operationId: updateSponsor
+      tags: [sponsors]
+      summary: Update sponsor access status and permitted team lead sharing
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateSponsorBody" }
+      responses:
+        "200":
+          description: Sponsor updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSponsor" }
+        "404":
+          description: Sponsor not found
+
+  /admin/sponsors/{sponsorId}/tasks:
+    post:
+      operationId: createSponsorTask
+      tags: [sponsors]
+      summary: Add an organiser-defined sponsor logistics task and deadline
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSponsorTaskBody" }
+      responses:
+        "201":
+          description: Sponsor task created
+
+  /admin/sponsors/{sponsorId}/pass-requests/{requestId}:
+    patch:
+      operationId: decideSponsorPassRequest
+      tags: [sponsors]
+      summary: Approve or decline a sponsor pass request (admin)
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideSponsorPassRequestBody"
+      responses:
+        "200":
+          description: Updated request and entitlement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorPassRequest"
+        "409":
+          description: Request already decided or entitlement mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/sponsors/{sponsorId}/assets/{assetId}/review:
+    patch:
+      operationId: reviewSponsorAsset
+      tags: [sponsors]
+      summary: Review an uploaded sponsor asset (admin)
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewSponsorAssetBody"
+      responses:
+        "200":
+          description: Asset review saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorAsset"
+
+  /admin/sponsor-assets:
+    get:
+      operationId: listAdminSponsorAssets
+      tags: [sponsors]
+      summary: List uploaded sponsor assets for organiser review
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Sponsor asset review queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SponsorAsset" }
+
+  /admin/sponsors/{sponsorId}/assets/{assetId}/download:
+    get:
+      operationId: downloadSponsorAssetForAdmin
+      tags: [sponsors]
+      summary: Download a sponsor asset for organiser review
+      security:
+        - AdminToken: []
+      parameters:
+        - name: sponsorId
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: assetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Private file stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+
+  /admin/scanner/readiness:
+    get:
+      operationId: getScannerReadiness
+      tags: [scanners]
+      summary: Get attendee badge and scanner readiness (admin)
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Readiness counts for the configured HRAS event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScannerReadiness"
+
+  /admin/scanner/badges/export:
+    get:
+      operationId: exportScannerBadges
+      tags: [scanners]
+      summary: Export named attendees and badge codes (admin)
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: CSV for badge preparation and existing reception operations
+          content:
+            text/csv:
+              schema:
+                type: string
+
+  /admin/scanner/badges/prepare:
+    post:
+      operationId: prepareScannerBadges
+      tags: [scanners]
+      summary: Prepare missing badge codes for named confirmed attendees
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Badge preparation result for the configured HRAS edition
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  preparedCount: { type: integer }
+                  existingCount: { type: integer }
+                required: [preparedCount, existingCount]
+
+  /sponsor/invites/consume:
+    post:
+      operationId: consumeSponsorInvite
+      tags: [sponsors]
+      summary: Redeem a single-use invite and establish a private session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsumeSponsorInviteBody"
+      responses:
+        "200":
+          description: Session established; session cookie is set
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorMember"
+        "401":
+          description: Invite invalid, expired, or already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/invites:
+    post:
+      operationId: createSponsorMemberInvite
+      tags: [sponsors]
+      summary: Invite a sponsor representative or coordinator
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSponsorMemberInviteBody" }
+      responses:
+        "201":
+          description: Single-use invitation created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SponsorInvite" }
+        "403":
+          description: Only coordinators can invite members
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /sponsor/session:
+    delete:
+      operationId: endSponsorSession
+      tags: [sponsors]
+      summary: End the current sponsor session
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      responses:
+        "204":
+          description: Sponsor session ended
+
+  /sponsor/workspace:
+    get:
+      operationId: getSponsorWorkspace
+      tags: [sponsors]
+      summary: Get only the signed-in member's sponsor workspace
+      security:
+        - SponsorSession: []
+      responses:
+        "200":
+          description: Sponsor workspace and scoped entitlements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorWorkspace"
+        "401":
+          description: Sponsor session required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/contacts:
+    put:
+      operationId: updateSponsorContacts
+      tags: [sponsors]
+      summary: Update this sponsor's primary and onsite contacts
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contacts:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    properties:
+                      role: { type: string, enum: [primary, onsite, billing, other] }
+                      name: { type: string, minLength: 1 }
+                      email: { type: string, format: email }
+                      phone: { type: ["string", "null"] }
+                      jobTitle: { type: ["string", "null"] }
+                    required: [role, name, email]
+              required: [contacts]
+      responses:
+        "200":
+          description: Sponsor contacts saved
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SponsorContact" }
+
+  /sponsor/staff:
+    post:
+      operationId: addSponsorStaff
+      tags: [sponsors]
+      summary: Assign a staff place from the sponsor's available entitlements
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorStaffInput"
+      responses:
+        "201":
+          description: Staff place assigned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorStaff"
+        "409":
+          description: No matching place remains
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/staff/{staffId}:
+    patch:
+      operationId: updateSponsorStaff
+      tags: [sponsors]
+      summary: Update a staff place within the signed-in sponsor
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: staffId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorStaffInput"
+      responses:
+        "200":
+          description: Staff place updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorStaff"
+        "404":
+          description: Staff place not found in this sponsor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/pass-requests:
+    post:
+      operationId: requestSponsorPasses
+      tags: [sponsors]
+      summary: Request additional sponsor staff places
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestSponsorPassesBody"
+      responses:
+        "201":
+          description: Request submitted for organiser review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorPassRequest"
+
+  /sponsor/tasks/{taskId}:
+    patch:
+      operationId: acknowledgeSponsorTask
+      tags: [sponsors]
+      summary: Update a sponsor logistics task acknowledgement
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: integer }
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [not_started, in_progress, complete] }
+              required: [status]
+      responses:
+        "200":
+          description: Sponsor task updated
+        "404":
+          description: Task not found in this sponsor
+
+  /sponsor/sessions:
+    post:
+      operationId: createSponsorSession
+      tags: [sponsors]
+      summary: Create one of the sponsor's independently entitled sessions
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorSessionInput"
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorSession"
+        "409":
+          description: Session entitlement already used
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/sessions/{sessionId}:
+    patch:
+      operationId: updateSponsorSession
+      tags: [sponsors]
+      summary: Update or submit a sponsor session for review
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorSessionInput"
+      responses:
+        "200":
+          description: Session updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorSession"
+        "404":
+          description: Session not found in this sponsor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /sponsor/sessions/{sessionId}/presenters:
+    post:
+      operationId: addSponsorPresenter
+      tags: [sponsors]
+      summary: Add a presenter to a sponsor session
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorPresenterInput"
+      responses:
+        "201":
+          description: Presenter added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorPresenter"
+
+  /sponsor/assets:
+    get:
+      operationId: listSponsorAssets
+      tags: [sponsors]
+      summary: List only this sponsor's uploaded assets
+      security:
+        - SponsorSession: []
+      responses:
+        "200":
+          description: Sponsor asset list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SponsorAsset"
+    post:
+      operationId: uploadSponsorAsset
+      tags: [sponsors]
+      summary: Upload a private sponsor asset
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/SponsorAssetUploadBody" }
+      responses:
+        "201":
+          description: Asset uploaded for organiser review
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SponsorAsset" }
+        "400":
+          description: Unsupported file
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /sponsor/assets/{assetId}/download:
+    get:
+      operationId: downloadSponsorAsset
+      tags: [sponsors]
+      summary: Download a private asset owned by the signed-in sponsor
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Private file stream
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Asset not found in this sponsor
+
+  /scanner/bootstrap:
+    get:
+      operationId: getScannerBootstrap
+      tags: [scanners]
+      summary: Get the rep's scan credit, offline state, and practice badge
+      security:
+        - SponsorSession: []
+      responses:
+        "200":
+          description: Scanner bootstrap data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScannerBootstrap"
+
+  /scanner/sync:
+    post:
+      operationId: syncScannerEvents
+      tags: [scanners]
+      summary: Sync a retry-safe batch of offline badge scans and notes
+      security:
+        - SponsorSession: []
+      parameters:
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScannerSyncBody"
+      responses:
+        "200":
+          description: Idempotent sync results and remaining pending count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScannerSyncResult"
+
+  /scanner/leads:
+    get:
+      operationId: listSponsorLeads
+      tags: [scanners]
+      summary: List personal leads or permitted sponsor-team leads
+      security:
+        - SponsorSession: []
+      responses:
+        "200":
+          description: Scoped lead list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SponsorLead"
+
+  /scanner/leads/{leadId}/notes:
+    post:
+      operationId: addSponsorLeadNote
+      tags: [scanners]
+      summary: Add a follow-up note to an accessible lead
+      security:
+        - SponsorSession: []
+      parameters:
+        - name: leadId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: "#/components/parameters/SponsorCsrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SponsorLeadNoteBody"
+      responses:
+        "201":
+          description: Note saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SponsorLeadNote"
+        "404":
+          description: Lead not accessible to this member
+
+  /stripe/retry-payment:
+    post:
+      operationId: retryBookingCardPayment
+      tags: [stripe]
+      summary: Resume the latest eligible card checkout for a booking
+      parameters:
+        - name: X-Booking-Session
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetryPaymentBody"
+      responses:
+        "200":
+          description: Existing or newly reconciled checkout session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetryPaymentResult"
+        "409":
+          description: Booking is paid, expired, or not eligible for card retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/payment-recovery:
+    get:
+      operationId: getAdminPaymentRecovery
+      tags: [admin]
+      summary: List bookings needing payment recovery or reconciliation
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Payment recovery queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentRecoveryRow"
+
+  /admin/registrations/{id}/payment-retry:
+    post:
+      operationId: retryAdminBookingPayment
+      tags: [admin]
+      summary: Reconcile or resume an organiser-selected payment attempt
+      security:
+        - AdminToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetryPaymentBody"
+      responses:
+        "200":
+          description: Recovered provider state or safe retry link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetryPaymentResult"
+        "409":
+          description: Booking is not eligible for this operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   securitySchemes:
     AdminToken:
       type: apiKey
       in: header
       name: x-admin-token
+    SponsorSession:
+      type: apiKey
+      in: cookie
+      name: hras_sponsor_session
+
+  parameters:
+    SponsorCsrf:
+      name: x-sponsor-csrf
+      in: header
+      required: true
+      schema:
+        type: string
 
   schemas:
+    SponsorPassEntitlement:
+      type: object
+      properties:
+        passLabel: { type: string }
+        quantity: { type: integer }
+        assigned: { type: integer }
+        available: { type: integer }
+      required: [passLabel, quantity, assigned, available]
+
+    SponsorPackage:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: ["string", "null"] }
+        isActive: { type: boolean }
+        passEntitlements:
+          type: array
+          items:
+            type: object
+            properties:
+              passLabel: { type: string }
+              quantity: { type: integer }
+            required: [passLabel, quantity]
+        sessionEntitlements:
+          type: array
+          items:
+            type: object
+            properties:
+              sessionType: { type: string }
+              quantity: { type: integer }
+            required: [sessionType, quantity]
+      required: [id, name, isActive, passEntitlements, sessionEntitlements]
+
+    SponsorPackageInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: ["string", "null"], maxLength: 2000 }
+        isActive: { type: boolean }
+        passEntitlements:
+          type: array
+          items:
+            type: object
+            properties:
+              passLabel: { type: string, minLength: 1, maxLength: 120 }
+              quantity: { type: integer, minimum: 0, maximum: 500 }
+            required: [passLabel, quantity]
+        sessionEntitlements:
+          type: array
+          items:
+            type: object
+            properties:
+              sessionType: { type: string, minLength: 1, maxLength: 120 }
+              quantity: { type: integer, minimum: 0, maximum: 100 }
+            required: [sessionType, quantity]
+      required: [name, passEntitlements, sessionEntitlements]
+
+    SponsorSessionEntitlement:
+      type: object
+      properties:
+        sessionType: { type: string }
+        quantity: { type: integer }
+        assigned: { type: integer }
+        available: { type: integer }
+      required: [sessionType, quantity, assigned, available]
+
+    SponsorContact:
+      type: object
+      properties:
+        id: { type: integer }
+        role: { type: string, enum: [primary, onsite, billing, other] }
+        name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: ["string", "null"] }
+        jobTitle: { type: ["string", "null"] }
+      required: [id, role, name, email]
+
+    SponsorMember:
+      type: object
+      properties:
+        id: { type: integer }
+        sponsorId: { type: integer }
+        role: { type: string, enum: [coordinator, rep] }
+        name: { type: string }
+        email: { type: string, format: email }
+        scannerCredit: { type: integer }
+        csrfToken:
+          type: string
+          description: Short-lived anti-CSRF value held in memory by the client.
+      required: [id, sponsorId, role, name, email, scannerCredit, csrfToken]
+
+    SponsorStaff:
+      type: object
+      properties:
+        id: { type: integer }
+        entitlementId: { type: integer }
+        passLabel: { type: string }
+        firstName: { type: ["string", "null"] }
+        lastName: { type: ["string", "null"] }
+        email: { type: ["string", "null"], format: email }
+        company: { type: ["string", "null"] }
+        jobTitle: { type: ["string", "null"] }
+        dietaryRequirements: { type: ["string", "null"] }
+        status: { type: string, enum: [awaiting_details, confirmed, cancelled] }
+      required: [id, entitlementId, passLabel, status]
+
+    SponsorStaffInput:
+      type: object
+      properties:
+        entitlementId: { type: integer }
+        firstName: { type: ["string", "null"] }
+        lastName: { type: ["string", "null"] }
+        email: { type: ["string", "null"], format: email }
+        company: { type: ["string", "null"] }
+        jobTitle: { type: ["string", "null"] }
+        dietaryRequirements: { type: ["string", "null"] }
+        status: { type: string, enum: [awaiting_details, confirmed, cancelled] }
+      required: [entitlementId]
+
+    SponsorPassRequest:
+      type: object
+      properties:
+        id: { type: integer }
+        passLabel: { type: string }
+        quantity: { type: integer }
+        reason: { type: string }
+        status: { type: string, enum: [pending, approved, declined] }
+        decisionNote: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+      required: [id, passLabel, quantity, reason, status, createdAt]
+
+    SponsorSession:
+      type: object
+      properties:
+        id: { type: integer }
+        entitlementId: { type: integer }
+        title: { type: string }
+        sessionType: { type: string }
+        format: { type: ["string", "null"] }
+        description: { type: ["string", "null"] }
+        status: { type: string, enum: [draft, submitted, changes_requested, approved] }
+        deadline: { type: ["string", "null"], format: date-time }
+        reviewNote: { type: ["string", "null"] }
+        presenters:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorPresenter" }
+      required: [id, entitlementId, title, sessionType, status, presenters]
+
+    SponsorPresenter:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: ["string", "null"], format: email }
+        jobTitle: { type: ["string", "null"] }
+        biography: { type: ["string", "null"] }
+      required: [id, name]
+
+    SponsorPresenterInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        email: { type: ["string", "null"], format: email }
+        jobTitle: { type: ["string", "null"], maxLength: 160 }
+        biography: { type: ["string", "null"], maxLength: 4000 }
+      required: [name]
+
+    SponsorSessionInput:
+      type: object
+      properties:
+        entitlementId: { type: integer }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        sessionType: { type: string, minLength: 1, maxLength: 100 }
+        format: { type: ["string", "null"], maxLength: 100 }
+        description: { type: ["string", "null"], maxLength: 5000 }
+        submitForReview: { type: boolean, default: false }
+      required: [entitlementId, title, sessionType]
+
+    SponsorAsset:
+      type: object
+      properties:
+        id: { type: string }
+        sponsorId: { type: integer }
+        sponsorCompany: { type: ["string", "null"] }
+        sessionId: { type: ["integer", "null"] }
+        filename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer }
+        category: { type: string }
+        status: { type: string, enum: [pending_review, approved, changes_requested, rejected] }
+        reviewNote: { type: ["string", "null"] }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+      required: [id, sponsorId, filename, contentType, sizeBytes, category, status, version, createdAt]
+
+    SponsorAssetUploadBody:
+      type: object
+      properties:
+        file: { type: string, format: binary }
+        category: { type: string, enum: [logo, slides, handout, other] }
+        sessionId: { type: ["integer", "null"] }
+      required: [file, category]
+
+    ReviewSponsorAssetBody:
+      type: object
+      properties:
+        status: { type: string, enum: [approved, changes_requested, rejected] }
+        reviewNote: { type: ["string", "null"], maxLength: 2000 }
+      required: [status]
+
+    SponsorInvite:
+      type: object
+      properties:
+        inviteUrl:
+          type: string
+          description: Relative one-time invite URL; token is in the fragment and never sent in referrers.
+        expiresAt: { type: string, format: date-time }
+      required: [inviteUrl, expiresAt]
+
+    CreateSponsorInviteBody:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        email: { type: string, format: email }
+        role: { type: string, enum: [coordinator, rep] }
+        scannerCredit: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+      required: [name, email, role]
+
+    CreateSponsorMemberInviteBody:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        email: { type: string, format: email }
+        role: { type: string, enum: [rep] }
+        scannerCredit: { type: integer, minimum: 1, maximum: 10000 }
+      required: [name, email, role, scannerCredit]
+
+    ConsumeSponsorInviteBody:
+      type: object
+      properties:
+        token: { type: string, minLength: 40, maxLength: 200 }
+      required: [token]
+
+    CreateSponsorBody:
+      type: object
+      properties:
+        company: { type: string, minLength: 1, maxLength: 240 }
+        packageId: { type: integer }
+        status: { type: string, enum: [draft, active], default: draft }
+        contacts:
+          type: array
+          items:
+            type: object
+            properties:
+              role: { type: string, enum: [primary, onsite, billing, other] }
+              name: { type: string, minLength: 1 }
+              email: { type: string, format: email }
+              phone: { type: ["string", "null"] }
+              jobTitle: { type: ["string", "null"] }
+            required: [role, name, email]
+      required: [company, packageId, contacts]
+
+    UpdateSponsorBody:
+      type: object
+      properties:
+        status: { type: string, enum: [draft, active, paused, archived] }
+        shareLeadsWithTeam: { type: boolean }
+
+    CreateSponsorTaskBody:
+      type: object
+      properties:
+        taskKey: { type: string, minLength: 1, maxLength: 100 }
+        label: { type: string, minLength: 1, maxLength: 200 }
+        dueAt: { type: ["string", "null"], format: date-time }
+      required: [taskKey, label]
+
+    AdminSponsor:
+      type: object
+      properties:
+        id: { type: integer }
+        company: { type: string }
+        status: { type: string, enum: [draft, active, paused, archived] }
+        packageId: { type: ["integer", "null"] }
+        packageName: { type: ["string", "null"] }
+        contacts:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorContact" }
+        passEntitlements:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorPassEntitlement" }
+        sessionEntitlements:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorSessionEntitlement" }
+        staff:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorStaff" }
+        passRequests:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorPassRequest" }
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorSession" }
+      required:
+        [id, company, status, packageId, packageName, contacts, passEntitlements, sessionEntitlements, staff, passRequests, sessions]
+
+    AdminSponsorList:
+      type: array
+      items: { $ref: "#/components/schemas/AdminSponsor" }
+
+    SponsorWorkspace:
+      type: object
+      properties:
+        sponsor:
+          type: object
+          properties:
+            id: { type: integer }
+            company: { type: string }
+            packageName: { type: ["string", "null"] }
+            shareLeadsWithTeam: { type: boolean }
+          required: [id, company, packageName, shareLeadsWithTeam]
+        member: { $ref: "#/components/schemas/SponsorMember" }
+        contacts:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorContact" }
+        passEntitlements:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorPassEntitlement" }
+        sessionEntitlements:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorSessionEntitlement" }
+        staff:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorStaff" }
+        passRequests:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorPassRequest" }
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorSession" }
+        assets:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorAsset" }
+        tasks:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              label: { type: string }
+              dueAt: { type: ["string", "null"], format: date-time }
+              status: { type: string, enum: [not_started, in_progress, complete, overdue] }
+            required: [id, label, status]
+      required:
+        [sponsor, member, contacts, passEntitlements, sessionEntitlements, staff, passRequests, sessions, assets, tasks]
+
+    RequestSponsorPassesBody:
+      type: object
+      properties:
+        passLabel: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 100 }
+        reason: { type: string, minLength: 5, maxLength: 2000 }
+      required: [passLabel, quantity, reason]
+
+    DecideSponsorPassRequestBody:
+      type: object
+      properties:
+        decision: { type: string, enum: [approved, declined] }
+        decisionNote: { type: ["string", "null"], maxLength: 2000 }
+      required: [decision]
+
+    ScannerBootstrap:
+      type: object
+      properties:
+        eventKey: { type: string }
+        creditsRemaining: { type: integer }
+        pendingCount: { type: integer }
+        practiceBadgeCode: { type: string }
+        teamSharingEnabled: { type: boolean }
+      required: [eventKey, creditsRemaining, pendingCount, practiceBadgeCode, teamSharingEnabled]
+
+    ScannerSyncBody:
+      type: object
+      properties:
+        scans:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              id: { type: string, minLength: 16, maxLength: 100 }
+              badgeCode: { type: string, minLength: 8, maxLength: 64 }
+              occurredAt: { type: string, format: date-time }
+            required: [id, badgeCode, occurredAt]
+        notes:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              id: { type: string, minLength: 16, maxLength: 100 }
+              badgeCode: { type: string, minLength: 8, maxLength: 64 }
+              note: { type: string, minLength: 1, maxLength: 2000 }
+              occurredAt: { type: string, format: date-time }
+            required: [id, badgeCode, note, occurredAt]
+      required: [scans, notes]
+
+    ScannerSyncResult:
+      type: object
+      properties:
+        acceptedIds: { type: array, items: { type: string } }
+        duplicateIds: { type: array, items: { type: string } }
+        rejected:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              reason: { type: string }
+            required: [id, reason]
+        pendingCount: { type: integer }
+        rehearsalOnly: { type: boolean }
+      required: [acceptedIds, duplicateIds, rejected, pendingCount, rehearsalOnly]
+
+    SponsorLead:
+      type: object
+      properties:
+        id: { type: integer }
+        attendeeId: { type: integer }
+        name: { type: string }
+        jobTitle: { type: string }
+        company: { type: string }
+        firstScannedBy: { type: string }
+        firstScannedAt: { type: string, format: date-time }
+        lastScannedAt: { type: string, format: date-time }
+        scanCount: { type: integer }
+        notes:
+          type: array
+          items: { $ref: "#/components/schemas/SponsorLeadNote" }
+      required: [id, attendeeId, name, jobTitle, company, firstScannedBy, firstScannedAt, lastScannedAt, scanCount, notes]
+
+    SponsorLeadNoteBody:
+      type: object
+      properties:
+        id: { type: string, minLength: 16, maxLength: 100 }
+        note: { type: string, minLength: 1, maxLength: 2000 }
+      required: [id, note]
+
+    SponsorLeadNote:
+      type: object
+      properties:
+        id: { type: string }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        authorName: { type: string }
+      required: [id, note, createdAt, authorName]
+
+    ScannerReadiness:
+      type: object
+      properties:
+        eventKey: { type: string }
+        activeRegistrations: { type: integer }
+        namedAttendees: { type: integer }
+        awaitingDetails: { type: integer }
+        badgeCodes: { type: integer }
+        sponsorReps: { type: integer }
+      required: [eventKey, activeRegistrations, namedAttendees, awaitingDetails, badgeCodes, sponsorReps]
+
+    RetryPaymentBody:
+      type: object
+      properties:
+        operation: { type: string, enum: [resume_card, reconcile_invoice] }
+        requestId: { type: string, minLength: 16, maxLength: 100 }
+      required: [operation, requestId]
+
+    RetryPaymentResult:
+      type: object
+      properties:
+        state: { type: string, enum: [checkout_ready, invoice_open, paid, already_processed, uncertain] }
+        url: { type: ["string", "null"], format: uri }
+        providerObjectId: { type: ["string", "null"] }
+        reusedExisting: { type: boolean }
+      required: [state, url, providerObjectId, reusedExisting]
+
+    PaymentRecoveryRow:
+      type: object
+      properties:
+        bookingId: { type: integer }
+        orderReference: { type: ["string", "null"] }
+        status: { type: string }
+        paymentMethod: { type: ["string", "null"] }
+        totalAmount: { type: number }
+        latestAttemptStatus: { type: ["string", "null"] }
+        latestOperation: { type: ["string", "null"] }
+        providerObjectId: { type: ["string", "null"] }
+        updatedAt: { type: string, format: date-time }
+      required: [bookingId, status, totalAmount, updatedAt]
+
     HealthStatus:
       type: object
       properties:

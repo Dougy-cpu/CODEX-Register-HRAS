@@ -82,6 +82,7 @@ const corsOptions: cors.CorsOptions = isProduction
         "Authorization",
         "x-admin-token",
         "x-booking-session",
+        "x-sponsor-csrf",
         "stripe-signature",
       ],
     }

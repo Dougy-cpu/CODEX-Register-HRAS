@@ -1763,3 +1763,1059 @@ export const GetAdminStatsResponse = zod.object({
     }),
   ),
 });
+
+/**
+ * @summary List sponsors and readiness (admin)
+ */
+export const ListSponsorsResponseItem = zod.object({
+  id: zod.number(),
+  company: zod.string(),
+  status: zod.enum(["draft", "active", "paused", "archived"]),
+  packageId: zod.number().nullable(),
+  packageName: zod.string().nullable(),
+  contacts: zod.array(
+    zod.object({
+      id: zod.number(),
+      role: zod.enum(["primary", "onsite", "billing", "other"]),
+      name: zod.string(),
+      email: zod.string().email(),
+      phone: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+    }),
+  ),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  staff: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      passLabel: zod.string(),
+      firstName: zod.string().nullish(),
+      lastName: zod.string().nullish(),
+      email: zod.string().email().nullish(),
+      company: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+      dietaryRequirements: zod.string().nullish(),
+      status: zod.enum(["awaiting_details", "confirmed", "cancelled"]),
+    }),
+  ),
+  passRequests: zod.array(
+    zod.object({
+      id: zod.number(),
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      reason: zod.string(),
+      status: zod.enum(["pending", "approved", "declined"]),
+      decisionNote: zod.string().nullish(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+  sessions: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      title: zod.string(),
+      sessionType: zod.string(),
+      format: zod.string().nullish(),
+      description: zod.string().nullish(),
+      status: zod.enum(["draft", "submitted", "changes_requested", "approved"]),
+      deadline: zod.coerce.date().nullish(),
+      reviewNote: zod.string().nullish(),
+      presenters: zod.array(
+        zod.object({
+          id: zod.number(),
+          name: zod.string(),
+          email: zod.string().email().nullish(),
+          jobTitle: zod.string().nullish(),
+          biography: zod.string().nullish(),
+        }),
+      ),
+    }),
+  ),
+});
+export const ListSponsorsResponse = zod.array(ListSponsorsResponseItem);
+
+/**
+ * @summary Create a sponsor with explicit package entitlements (admin)
+ */
+export const createSponsorBodyCompanyMax = 240;
+
+export const createSponsorBodyStatusDefault = `draft`;
+
+export const CreateSponsorBody = zod.object({
+  company: zod.string().min(1).max(createSponsorBodyCompanyMax),
+  packageId: zod.number(),
+  status: zod.enum(["draft", "active"]).default(createSponsorBodyStatusDefault),
+  contacts: zod.array(
+    zod.object({
+      role: zod.enum(["primary", "onsite", "billing", "other"]),
+      name: zod.string().min(1),
+      email: zod.string().email(),
+      phone: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+    }),
+  ),
+});
+
+/**
+ * @summary List organiser-defined sponsor packages and entitlements
+ */
+export const ListSponsorPackagesResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  description: zod.string().nullish(),
+  isActive: zod.boolean(),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string(),
+      quantity: zod.number(),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod.string(),
+      quantity: zod.number(),
+    }),
+  ),
+});
+export const ListSponsorPackagesResponse = zod.array(ListSponsorPackagesResponseItem);
+
+/**
+ * @summary Create an HRAS sponsor package
+ */
+export const createSponsorPackageBodyNameMax = 160;
+
+export const createSponsorPackageBodyDescriptionMax = 2000;
+
+export const createSponsorPackageBodyPassEntitlementsItemPassLabelMax = 120;
+
+export const createSponsorPackageBodyPassEntitlementsItemQuantityMin = 0;
+export const createSponsorPackageBodyPassEntitlementsItemQuantityMax = 500;
+
+export const createSponsorPackageBodySessionEntitlementsItemSessionTypeMax = 120;
+
+export const createSponsorPackageBodySessionEntitlementsItemQuantityMin = 0;
+export const createSponsorPackageBodySessionEntitlementsItemQuantityMax = 100;
+
+export const CreateSponsorPackageBody = zod.object({
+  name: zod.string().min(1).max(createSponsorPackageBodyNameMax),
+  description: zod.string().max(createSponsorPackageBodyDescriptionMax).nullish(),
+  isActive: zod.boolean().optional(),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string().min(1).max(createSponsorPackageBodyPassEntitlementsItemPassLabelMax),
+      quantity: zod
+        .number()
+        .min(createSponsorPackageBodyPassEntitlementsItemQuantityMin)
+        .max(createSponsorPackageBodyPassEntitlementsItemQuantityMax),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod
+        .string()
+        .min(1)
+        .max(createSponsorPackageBodySessionEntitlementsItemSessionTypeMax),
+      quantity: zod
+        .number()
+        .min(createSponsorPackageBodySessionEntitlementsItemQuantityMin)
+        .max(createSponsorPackageBodySessionEntitlementsItemQuantityMax),
+    }),
+  ),
+});
+
+/**
+ * @summary Update HRAS sponsor package entitlements
+ */
+export const UpdateSponsorPackageParams = zod.object({
+  packageId: zod.coerce.number(),
+});
+
+export const updateSponsorPackageBodyNameMax = 160;
+
+export const updateSponsorPackageBodyDescriptionMax = 2000;
+
+export const updateSponsorPackageBodyPassEntitlementsItemPassLabelMax = 120;
+
+export const updateSponsorPackageBodyPassEntitlementsItemQuantityMin = 0;
+export const updateSponsorPackageBodyPassEntitlementsItemQuantityMax = 500;
+
+export const updateSponsorPackageBodySessionEntitlementsItemSessionTypeMax = 120;
+
+export const updateSponsorPackageBodySessionEntitlementsItemQuantityMin = 0;
+export const updateSponsorPackageBodySessionEntitlementsItemQuantityMax = 100;
+
+export const UpdateSponsorPackageBody = zod.object({
+  name: zod.string().min(1).max(updateSponsorPackageBodyNameMax),
+  description: zod.string().max(updateSponsorPackageBodyDescriptionMax).nullish(),
+  isActive: zod.boolean().optional(),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string().min(1).max(updateSponsorPackageBodyPassEntitlementsItemPassLabelMax),
+      quantity: zod
+        .number()
+        .min(updateSponsorPackageBodyPassEntitlementsItemQuantityMin)
+        .max(updateSponsorPackageBodyPassEntitlementsItemQuantityMax),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod
+        .string()
+        .min(1)
+        .max(updateSponsorPackageBodySessionEntitlementsItemSessionTypeMax),
+      quantity: zod
+        .number()
+        .min(updateSponsorPackageBodySessionEntitlementsItemQuantityMin)
+        .max(updateSponsorPackageBodySessionEntitlementsItemQuantityMax),
+    }),
+  ),
+});
+
+export const UpdateSponsorPackageResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  description: zod.string().nullish(),
+  isActive: zod.boolean(),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string(),
+      quantity: zod.number(),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod.string(),
+      quantity: zod.number(),
+    }),
+  ),
+});
+
+/**
+ * @summary Create a private sponsor coordinator or rep invite (admin)
+ */
+export const CreateSponsorInviteParams = zod.object({
+  sponsorId: zod.coerce.number(),
+});
+
+export const createSponsorInviteBodyNameMax = 160;
+
+export const createSponsorInviteBodyScannerCreditDefault = 0;
+export const createSponsorInviteBodyScannerCreditMin = 0;
+export const createSponsorInviteBodyScannerCreditMax = 10000;
+
+export const CreateSponsorInviteBody = zod.object({
+  name: zod.string().min(1).max(createSponsorInviteBodyNameMax),
+  email: zod.string().email(),
+  role: zod.enum(["coordinator", "rep"]),
+  scannerCredit: zod
+    .number()
+    .min(createSponsorInviteBodyScannerCreditMin)
+    .max(createSponsorInviteBodyScannerCreditMax)
+    .default(createSponsorInviteBodyScannerCreditDefault),
+});
+
+/**
+ * @summary Update sponsor access status and permitted team lead sharing
+ */
+export const UpdateSponsorParams = zod.object({
+  sponsorId: zod.coerce.number(),
+});
+
+export const UpdateSponsorBody = zod.object({
+  status: zod.enum(["draft", "active", "paused", "archived"]).optional(),
+  shareLeadsWithTeam: zod.boolean().optional(),
+});
+
+export const UpdateSponsorResponse = zod.object({
+  id: zod.number(),
+  company: zod.string(),
+  status: zod.enum(["draft", "active", "paused", "archived"]),
+  packageId: zod.number().nullable(),
+  packageName: zod.string().nullable(),
+  contacts: zod.array(
+    zod.object({
+      id: zod.number(),
+      role: zod.enum(["primary", "onsite", "billing", "other"]),
+      name: zod.string(),
+      email: zod.string().email(),
+      phone: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+    }),
+  ),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  staff: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      passLabel: zod.string(),
+      firstName: zod.string().nullish(),
+      lastName: zod.string().nullish(),
+      email: zod.string().email().nullish(),
+      company: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+      dietaryRequirements: zod.string().nullish(),
+      status: zod.enum(["awaiting_details", "confirmed", "cancelled"]),
+    }),
+  ),
+  passRequests: zod.array(
+    zod.object({
+      id: zod.number(),
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      reason: zod.string(),
+      status: zod.enum(["pending", "approved", "declined"]),
+      decisionNote: zod.string().nullish(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+  sessions: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      title: zod.string(),
+      sessionType: zod.string(),
+      format: zod.string().nullish(),
+      description: zod.string().nullish(),
+      status: zod.enum(["draft", "submitted", "changes_requested", "approved"]),
+      deadline: zod.coerce.date().nullish(),
+      reviewNote: zod.string().nullish(),
+      presenters: zod.array(
+        zod.object({
+          id: zod.number(),
+          name: zod.string(),
+          email: zod.string().email().nullish(),
+          jobTitle: zod.string().nullish(),
+          biography: zod.string().nullish(),
+        }),
+      ),
+    }),
+  ),
+});
+
+/**
+ * @summary Add an organiser-defined sponsor logistics task and deadline
+ */
+export const CreateSponsorTaskParams = zod.object({
+  sponsorId: zod.coerce.number(),
+});
+
+export const createSponsorTaskBodyTaskKeyMax = 100;
+
+export const createSponsorTaskBodyLabelMax = 200;
+
+export const CreateSponsorTaskBody = zod.object({
+  taskKey: zod.string().min(1).max(createSponsorTaskBodyTaskKeyMax),
+  label: zod.string().min(1).max(createSponsorTaskBodyLabelMax),
+  dueAt: zod.coerce.date().nullish(),
+});
+
+/**
+ * @summary Approve or decline a sponsor pass request (admin)
+ */
+export const DecideSponsorPassRequestParams = zod.object({
+  sponsorId: zod.coerce.number(),
+  requestId: zod.coerce.number(),
+});
+
+export const decideSponsorPassRequestBodyDecisionNoteMax = 2000;
+
+export const DecideSponsorPassRequestBody = zod.object({
+  decision: zod.enum(["approved", "declined"]),
+  decisionNote: zod.string().max(decideSponsorPassRequestBodyDecisionNoteMax).nullish(),
+});
+
+export const DecideSponsorPassRequestResponse = zod.object({
+  id: zod.number(),
+  passLabel: zod.string(),
+  quantity: zod.number(),
+  reason: zod.string(),
+  status: zod.enum(["pending", "approved", "declined"]),
+  decisionNote: zod.string().nullish(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Review an uploaded sponsor asset (admin)
+ */
+export const ReviewSponsorAssetParams = zod.object({
+  sponsorId: zod.coerce.number(),
+  assetId: zod.coerce.string(),
+});
+
+export const reviewSponsorAssetBodyReviewNoteMax = 2000;
+
+export const ReviewSponsorAssetBody = zod.object({
+  status: zod.enum(["approved", "changes_requested", "rejected"]),
+  reviewNote: zod.string().max(reviewSponsorAssetBodyReviewNoteMax).nullish(),
+});
+
+export const ReviewSponsorAssetResponse = zod.object({
+  id: zod.string(),
+  sessionId: zod.number().nullish(),
+  filename: zod.string(),
+  contentType: zod.string(),
+  sizeBytes: zod.number(),
+  category: zod.string(),
+  status: zod.enum(["pending_review", "approved", "changes_requested", "rejected"]),
+  reviewNote: zod.string().nullish(),
+  version: zod.number(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Get attendee badge and scanner readiness (admin)
+ */
+export const GetScannerReadinessResponse = zod.object({
+  eventKey: zod.string(),
+  activeRegistrations: zod.number(),
+  namedAttendees: zod.number(),
+  awaitingDetails: zod.number(),
+  badgeCodes: zod.number(),
+  sponsorReps: zod.number(),
+});
+
+/**
+ * @summary Redeem a single-use invite and establish a private session
+ */
+export const consumeSponsorInviteBodyTokenMin = 40;
+export const consumeSponsorInviteBodyTokenMax = 200;
+
+export const ConsumeSponsorInviteBody = zod.object({
+  token: zod.string().min(consumeSponsorInviteBodyTokenMin).max(consumeSponsorInviteBodyTokenMax),
+});
+
+export const ConsumeSponsorInviteResponse = zod.object({
+  id: zod.number(),
+  sponsorId: zod.number(),
+  role: zod.enum(["coordinator", "rep"]),
+  name: zod.string(),
+  email: zod.string().email(),
+  scannerCredit: zod.number(),
+  csrfToken: zod.string().describe("Short-lived anti-CSRF value held in memory by the client."),
+});
+
+/**
+ * @summary Invite a sponsor representative or coordinator
+ */
+export const CreateSponsorMemberInviteHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const createSponsorMemberInviteBodyNameMax = 160;
+
+export const createSponsorMemberInviteBodyScannerCreditMax = 10000;
+
+export const CreateSponsorMemberInviteBody = zod.object({
+  name: zod.string().min(1).max(createSponsorMemberInviteBodyNameMax),
+  email: zod.string().email(),
+  role: zod.enum(["rep"]),
+  scannerCredit: zod.number().min(1).max(createSponsorMemberInviteBodyScannerCreditMax),
+});
+
+/**
+ * @summary End the current sponsor session
+ */
+export const EndSponsorSessionHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+/**
+ * @summary Get only the signed-in member's sponsor workspace
+ */
+export const GetSponsorWorkspaceResponse = zod.object({
+  sponsor: zod.object({
+    id: zod.number(),
+    company: zod.string(),
+    packageName: zod.string().nullable(),
+    shareLeadsWithTeam: zod.boolean(),
+  }),
+  member: zod.object({
+    id: zod.number(),
+    sponsorId: zod.number(),
+    role: zod.enum(["coordinator", "rep"]),
+    name: zod.string(),
+    email: zod.string().email(),
+    scannerCredit: zod.number(),
+    csrfToken: zod.string().describe("Short-lived anti-CSRF value held in memory by the client."),
+  }),
+  contacts: zod.array(
+    zod.object({
+      id: zod.number(),
+      role: zod.enum(["primary", "onsite", "billing", "other"]),
+      name: zod.string(),
+      email: zod.string().email(),
+      phone: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+    }),
+  ),
+  passEntitlements: zod.array(
+    zod.object({
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  sessionEntitlements: zod.array(
+    zod.object({
+      sessionType: zod.string(),
+      quantity: zod.number(),
+      assigned: zod.number(),
+      available: zod.number(),
+    }),
+  ),
+  staff: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      passLabel: zod.string(),
+      firstName: zod.string().nullish(),
+      lastName: zod.string().nullish(),
+      email: zod.string().email().nullish(),
+      company: zod.string().nullish(),
+      jobTitle: zod.string().nullish(),
+      dietaryRequirements: zod.string().nullish(),
+      status: zod.enum(["awaiting_details", "confirmed", "cancelled"]),
+    }),
+  ),
+  passRequests: zod.array(
+    zod.object({
+      id: zod.number(),
+      passLabel: zod.string(),
+      quantity: zod.number(),
+      reason: zod.string(),
+      status: zod.enum(["pending", "approved", "declined"]),
+      decisionNote: zod.string().nullish(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+  sessions: zod.array(
+    zod.object({
+      id: zod.number(),
+      entitlementId: zod.number(),
+      title: zod.string(),
+      sessionType: zod.string(),
+      format: zod.string().nullish(),
+      description: zod.string().nullish(),
+      status: zod.enum(["draft", "submitted", "changes_requested", "approved"]),
+      deadline: zod.coerce.date().nullish(),
+      reviewNote: zod.string().nullish(),
+      presenters: zod.array(
+        zod.object({
+          id: zod.number(),
+          name: zod.string(),
+          email: zod.string().email().nullish(),
+          jobTitle: zod.string().nullish(),
+          biography: zod.string().nullish(),
+        }),
+      ),
+    }),
+  ),
+  assets: zod.array(
+    zod.object({
+      id: zod.string(),
+      sessionId: zod.number().nullish(),
+      filename: zod.string(),
+      contentType: zod.string(),
+      sizeBytes: zod.number(),
+      category: zod.string(),
+      status: zod.enum(["pending_review", "approved", "changes_requested", "rejected"]),
+      reviewNote: zod.string().nullish(),
+      version: zod.number(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+  tasks: zod.array(
+    zod.object({
+      id: zod.number(),
+      label: zod.string(),
+      dueAt: zod.coerce.date().nullish(),
+      status: zod.enum(["not_started", "in_progress", "complete", "overdue"]),
+    }),
+  ),
+});
+
+/**
+ * @summary Update this sponsor's primary and onsite contacts
+ */
+export const UpdateSponsorContactsHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const updateSponsorContactsBodyContactsMax = 10;
+
+export const UpdateSponsorContactsBody = zod.object({
+  contacts: zod
+    .array(
+      zod.object({
+        role: zod.enum(["primary", "onsite", "billing", "other"]),
+        name: zod.string().min(1),
+        email: zod.string().email(),
+        phone: zod.string().nullish(),
+        jobTitle: zod.string().nullish(),
+      }),
+    )
+    .min(1)
+    .max(updateSponsorContactsBodyContactsMax),
+});
+
+export const UpdateSponsorContactsResponseItem = zod.object({
+  id: zod.number(),
+  role: zod.enum(["primary", "onsite", "billing", "other"]),
+  name: zod.string(),
+  email: zod.string().email(),
+  phone: zod.string().nullish(),
+  jobTitle: zod.string().nullish(),
+});
+export const UpdateSponsorContactsResponse = zod.array(UpdateSponsorContactsResponseItem);
+
+/**
+ * @summary Assign a staff place from the sponsor's available entitlements
+ */
+export const AddSponsorStaffHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const AddSponsorStaffBody = zod.object({
+  entitlementId: zod.number(),
+  firstName: zod.string().nullish(),
+  lastName: zod.string().nullish(),
+  email: zod.string().email().nullish(),
+  company: zod.string().nullish(),
+  jobTitle: zod.string().nullish(),
+  dietaryRequirements: zod.string().nullish(),
+  status: zod.enum(["awaiting_details", "confirmed", "cancelled"]).optional(),
+});
+
+/**
+ * @summary Update a staff place within the signed-in sponsor
+ */
+export const UpdateSponsorStaffParams = zod.object({
+  staffId: zod.coerce.number(),
+});
+
+export const UpdateSponsorStaffHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const UpdateSponsorStaffBody = zod.object({
+  entitlementId: zod.number(),
+  firstName: zod.string().nullish(),
+  lastName: zod.string().nullish(),
+  email: zod.string().email().nullish(),
+  company: zod.string().nullish(),
+  jobTitle: zod.string().nullish(),
+  dietaryRequirements: zod.string().nullish(),
+  status: zod.enum(["awaiting_details", "confirmed", "cancelled"]).optional(),
+});
+
+export const UpdateSponsorStaffResponse = zod.object({
+  id: zod.number(),
+  entitlementId: zod.number(),
+  passLabel: zod.string(),
+  firstName: zod.string().nullish(),
+  lastName: zod.string().nullish(),
+  email: zod.string().email().nullish(),
+  company: zod.string().nullish(),
+  jobTitle: zod.string().nullish(),
+  dietaryRequirements: zod.string().nullish(),
+  status: zod.enum(["awaiting_details", "confirmed", "cancelled"]),
+});
+
+/**
+ * @summary Request additional sponsor staff places
+ */
+export const RequestSponsorPassesHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const requestSponsorPassesBodyQuantityMax = 100;
+
+export const requestSponsorPassesBodyReasonMin = 5;
+export const requestSponsorPassesBodyReasonMax = 2000;
+
+export const RequestSponsorPassesBody = zod.object({
+  passLabel: zod.string(),
+  quantity: zod.number().min(1).max(requestSponsorPassesBodyQuantityMax),
+  reason: zod
+    .string()
+    .min(requestSponsorPassesBodyReasonMin)
+    .max(requestSponsorPassesBodyReasonMax),
+});
+
+/**
+ * @summary Update a sponsor logistics task acknowledgement
+ */
+export const AcknowledgeSponsorTaskParams = zod.object({
+  taskId: zod.coerce.number(),
+});
+
+export const AcknowledgeSponsorTaskHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const AcknowledgeSponsorTaskBody = zod.object({
+  status: zod.enum(["not_started", "in_progress", "complete"]),
+});
+
+/**
+ * @summary Create one of the sponsor's independently entitled sessions
+ */
+export const CreateSponsorSessionHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const createSponsorSessionBodyTitleMax = 200;
+
+export const createSponsorSessionBodySessionTypeMax = 100;
+
+export const createSponsorSessionBodyFormatMax = 100;
+
+export const createSponsorSessionBodyDescriptionMax = 5000;
+
+export const createSponsorSessionBodySubmitForReviewDefault = false;
+
+export const CreateSponsorSessionBody = zod.object({
+  entitlementId: zod.number(),
+  title: zod.string().min(1).max(createSponsorSessionBodyTitleMax),
+  sessionType: zod.string().min(1).max(createSponsorSessionBodySessionTypeMax),
+  format: zod.string().max(createSponsorSessionBodyFormatMax).nullish(),
+  description: zod.string().max(createSponsorSessionBodyDescriptionMax).nullish(),
+  submitForReview: zod.boolean().default(createSponsorSessionBodySubmitForReviewDefault),
+});
+
+/**
+ * @summary Update or submit a sponsor session for review
+ */
+export const UpdateSponsorSessionParams = zod.object({
+  sessionId: zod.coerce.number(),
+});
+
+export const UpdateSponsorSessionHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const updateSponsorSessionBodyTitleMax = 200;
+
+export const updateSponsorSessionBodySessionTypeMax = 100;
+
+export const updateSponsorSessionBodyFormatMax = 100;
+
+export const updateSponsorSessionBodyDescriptionMax = 5000;
+
+export const updateSponsorSessionBodySubmitForReviewDefault = false;
+
+export const UpdateSponsorSessionBody = zod.object({
+  entitlementId: zod.number(),
+  title: zod.string().min(1).max(updateSponsorSessionBodyTitleMax),
+  sessionType: zod.string().min(1).max(updateSponsorSessionBodySessionTypeMax),
+  format: zod.string().max(updateSponsorSessionBodyFormatMax).nullish(),
+  description: zod.string().max(updateSponsorSessionBodyDescriptionMax).nullish(),
+  submitForReview: zod.boolean().default(updateSponsorSessionBodySubmitForReviewDefault),
+});
+
+export const UpdateSponsorSessionResponse = zod.object({
+  id: zod.number(),
+  entitlementId: zod.number(),
+  title: zod.string(),
+  sessionType: zod.string(),
+  format: zod.string().nullish(),
+  description: zod.string().nullish(),
+  status: zod.enum(["draft", "submitted", "changes_requested", "approved"]),
+  deadline: zod.coerce.date().nullish(),
+  reviewNote: zod.string().nullish(),
+  presenters: zod.array(
+    zod.object({
+      id: zod.number(),
+      name: zod.string(),
+      email: zod.string().email().nullish(),
+      jobTitle: zod.string().nullish(),
+      biography: zod.string().nullish(),
+    }),
+  ),
+});
+
+/**
+ * @summary Add a presenter to a sponsor session
+ */
+export const AddSponsorPresenterParams = zod.object({
+  sessionId: zod.coerce.number(),
+});
+
+export const AddSponsorPresenterHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const addSponsorPresenterBodyNameMax = 160;
+
+export const addSponsorPresenterBodyJobTitleMax = 160;
+
+export const addSponsorPresenterBodyBiographyMax = 4000;
+
+export const AddSponsorPresenterBody = zod.object({
+  name: zod.string().min(1).max(addSponsorPresenterBodyNameMax),
+  email: zod.string().email().nullish(),
+  jobTitle: zod.string().max(addSponsorPresenterBodyJobTitleMax).nullish(),
+  biography: zod.string().max(addSponsorPresenterBodyBiographyMax).nullish(),
+});
+
+/**
+ * @summary List only this sponsor's uploaded assets
+ */
+export const ListSponsorAssetsResponseItem = zod.object({
+  id: zod.string(),
+  sessionId: zod.number().nullish(),
+  filename: zod.string(),
+  contentType: zod.string(),
+  sizeBytes: zod.number(),
+  category: zod.string(),
+  status: zod.enum(["pending_review", "approved", "changes_requested", "rejected"]),
+  reviewNote: zod.string().nullish(),
+  version: zod.number(),
+  createdAt: zod.coerce.date(),
+});
+export const ListSponsorAssetsResponse = zod.array(ListSponsorAssetsResponseItem);
+
+/**
+ * @summary Upload a private sponsor asset
+ */
+export const UploadSponsorAssetHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const UploadSponsorAssetBody = zod.object({
+  file: zod.instanceof(File),
+  category: zod.enum(["logo", "slides", "handout", "other"]),
+  sessionId: zod.number().nullish(),
+});
+
+/**
+ * @summary Download a private asset owned by the signed-in sponsor
+ */
+export const DownloadSponsorAssetParams = zod.object({
+  assetId: zod.coerce.string(),
+});
+
+/**
+ * @summary Get the rep's scan credit, offline state, and practice badge
+ */
+export const GetScannerBootstrapResponse = zod.object({
+  eventKey: zod.string(),
+  creditsRemaining: zod.number(),
+  pendingCount: zod.number(),
+  practiceBadgeCode: zod.string(),
+  teamSharingEnabled: zod.boolean(),
+});
+
+/**
+ * @summary Sync a retry-safe batch of offline badge scans and notes
+ */
+export const SyncScannerEventsHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const syncScannerEventsBodyScansItemIdMin = 16;
+export const syncScannerEventsBodyScansItemIdMax = 100;
+
+export const syncScannerEventsBodyScansItemBadgeCodeMin = 8;
+export const syncScannerEventsBodyScansItemBadgeCodeMax = 64;
+
+export const syncScannerEventsBodyScansMax = 100;
+
+export const syncScannerEventsBodyNotesItemIdMin = 16;
+export const syncScannerEventsBodyNotesItemIdMax = 100;
+
+export const syncScannerEventsBodyNotesItemBadgeCodeMin = 8;
+export const syncScannerEventsBodyNotesItemBadgeCodeMax = 64;
+
+export const syncScannerEventsBodyNotesItemNoteMax = 2000;
+
+export const syncScannerEventsBodyNotesMax = 100;
+
+export const SyncScannerEventsBody = zod.object({
+  scans: zod
+    .array(
+      zod.object({
+        id: zod
+          .string()
+          .min(syncScannerEventsBodyScansItemIdMin)
+          .max(syncScannerEventsBodyScansItemIdMax),
+        badgeCode: zod
+          .string()
+          .min(syncScannerEventsBodyScansItemBadgeCodeMin)
+          .max(syncScannerEventsBodyScansItemBadgeCodeMax),
+        occurredAt: zod.coerce.date(),
+      }),
+    )
+    .max(syncScannerEventsBodyScansMax),
+  notes: zod
+    .array(
+      zod.object({
+        id: zod
+          .string()
+          .min(syncScannerEventsBodyNotesItemIdMin)
+          .max(syncScannerEventsBodyNotesItemIdMax),
+        badgeCode: zod
+          .string()
+          .min(syncScannerEventsBodyNotesItemBadgeCodeMin)
+          .max(syncScannerEventsBodyNotesItemBadgeCodeMax),
+        note: zod.string().min(1).max(syncScannerEventsBodyNotesItemNoteMax),
+        occurredAt: zod.coerce.date(),
+      }),
+    )
+    .max(syncScannerEventsBodyNotesMax),
+});
+
+export const SyncScannerEventsResponse = zod.object({
+  acceptedIds: zod.array(zod.string()),
+  duplicateIds: zod.array(zod.string()),
+  rejected: zod.array(
+    zod.object({
+      id: zod.string(),
+      reason: zod.string(),
+    }),
+  ),
+  pendingCount: zod.number(),
+  rehearsalOnly: zod.boolean(),
+});
+
+/**
+ * @summary List personal leads or permitted sponsor-team leads
+ */
+export const ListSponsorLeadsResponseItem = zod.object({
+  id: zod.number(),
+  attendeeId: zod.number(),
+  name: zod.string(),
+  jobTitle: zod.string(),
+  company: zod.string(),
+  firstScannedBy: zod.string(),
+  firstScannedAt: zod.coerce.date(),
+  lastScannedAt: zod.coerce.date(),
+  scanCount: zod.number(),
+  notes: zod.array(
+    zod.object({
+      id: zod.string(),
+      note: zod.string(),
+      createdAt: zod.coerce.date(),
+      authorName: zod.string(),
+    }),
+  ),
+});
+export const ListSponsorLeadsResponse = zod.array(ListSponsorLeadsResponseItem);
+
+/**
+ * @summary Add a follow-up note to an accessible lead
+ */
+export const AddSponsorLeadNoteParams = zod.object({
+  leadId: zod.coerce.number(),
+});
+
+export const AddSponsorLeadNoteHeader = zod.object({
+  "x-sponsor-csrf": zod.string(),
+});
+
+export const addSponsorLeadNoteBodyIdMin = 16;
+export const addSponsorLeadNoteBodyIdMax = 100;
+
+export const addSponsorLeadNoteBodyNoteMax = 2000;
+
+export const AddSponsorLeadNoteBody = zod.object({
+  id: zod.string().min(addSponsorLeadNoteBodyIdMin).max(addSponsorLeadNoteBodyIdMax),
+  note: zod.string().min(1).max(addSponsorLeadNoteBodyNoteMax),
+});
+
+/**
+ * @summary Resume the latest eligible card checkout for a booking
+ */
+export const RetryBookingCardPaymentHeader = zod.object({
+  "X-Booking-Session": zod.string(),
+});
+
+export const retryBookingCardPaymentBodyRequestIdMin = 16;
+export const retryBookingCardPaymentBodyRequestIdMax = 100;
+
+export const RetryBookingCardPaymentBody = zod.object({
+  operation: zod.enum(["resume_card", "reconcile_invoice"]),
+  requestId: zod
+    .string()
+    .min(retryBookingCardPaymentBodyRequestIdMin)
+    .max(retryBookingCardPaymentBodyRequestIdMax),
+});
+
+export const RetryBookingCardPaymentResponse = zod.object({
+  state: zod.enum(["checkout_ready", "invoice_open", "paid", "already_processed", "uncertain"]),
+  url: zod.string().url().nullable(),
+  providerObjectId: zod.string().nullable(),
+  reusedExisting: zod.boolean(),
+});
+
+/**
+ * @summary List bookings needing payment recovery or reconciliation
+ */
+export const GetAdminPaymentRecoveryResponseItem = zod.object({
+  bookingId: zod.number(),
+  orderReference: zod.string().nullish(),
+  status: zod.string(),
+  paymentMethod: zod.string().nullish(),
+  totalAmount: zod.number(),
+  latestAttemptStatus: zod.string().nullish(),
+  latestOperation: zod.string().nullish(),
+  providerObjectId: zod.string().nullish(),
+  updatedAt: zod.coerce.date(),
+});
+export const GetAdminPaymentRecoveryResponse = zod.array(GetAdminPaymentRecoveryResponseItem);
+
+/**
+ * @summary Reconcile or resume an organiser-selected payment attempt
+ */
+export const RetryAdminBookingPaymentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const retryAdminBookingPaymentBodyRequestIdMin = 16;
+export const retryAdminBookingPaymentBodyRequestIdMax = 100;
+
+export const RetryAdminBookingPaymentBody = zod.object({
+  operation: zod.enum(["resume_card", "reconcile_invoice"]),
+  requestId: zod
+    .string()
+    .min(retryAdminBookingPaymentBodyRequestIdMin)
+    .max(retryAdminBookingPaymentBodyRequestIdMax),
+});
+
+export const RetryAdminBookingPaymentResponse = zod.object({
+  state: zod.enum(["checkout_ready", "invoice_open", "paid", "already_processed", "uncertain"]),
+  url: zod.string().url().nullable(),
+  providerObjectId: zod.string().nullable(),
+  reusedExisting: zod.boolean(),
+});

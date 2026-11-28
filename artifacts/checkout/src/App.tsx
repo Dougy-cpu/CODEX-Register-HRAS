@@ -17,6 +17,12 @@ import AdminSettings from "@/pages/admin/settings";
 import AdminActivity from "@/pages/admin/activity";
 import ManageAttendees from "@/pages/manage/ManageAttendees";
 import EditBilling from "@/pages/manage/EditBilling";
+import AdminSponsors from "@/pages/admin/sponsors";
+import AdminPaymentRecovery from "@/pages/admin/payment-recovery";
+import SponsorInvite from "@/pages/sponsor/invite";
+import SponsorWorkspace from "@/pages/sponsor/workspace";
+import ScannerPage from "@/pages/scanner";
+import "@/sponsor.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,6 +47,11 @@ function Router() {
       <Route path="/admin/passes" component={AdminPasses} />
       <Route path="/admin/settings" component={AdminSettings} />
       <Route path="/admin/activity" component={AdminActivity} />
+      <Route path="/admin/sponsors" component={AdminSponsors} />
+      <Route path="/admin/payment-recovery" component={AdminPaymentRecovery} />
+      <Route path="/sponsor/invite" component={SponsorInvite} />
+      <Route path="/sponsor/workspace" component={SponsorWorkspace} />
+      <Route path="/scanner" component={ScannerPage} />
       <Route path="/manage/:token/billing" component={EditBilling} />
       <Route path="/manage/:token" component={ManageAttendees} />
       <Route component={NotFound} />

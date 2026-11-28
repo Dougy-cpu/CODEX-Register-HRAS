@@ -39,6 +39,10 @@ export function getAdminTokenSecretEnv(): string | undefined {
   return getOptionalEnv("ADMIN_TOKEN_SECRET");
 }
 
+export function getSponsorTokenSecretEnv(): string | undefined {
+  return getOptionalEnv("SPONSOR_TOKEN_SECRET") ?? getOptionalEnv("SESSION_SECRET");
+}
+
 export function getPort(): number {
   const raw = getRequiredEnv("PORT");
   const port = Number(raw);

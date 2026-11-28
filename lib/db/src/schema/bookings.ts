@@ -36,6 +36,7 @@ export const bookingsTable = pgTable(
     id: serial("id").primaryKey(),
     sessionToken: text("session_token").notNull().unique(),
     status: bookingStatusEnum("status").notNull().default("partial"),
+    eventKey: text("event_key").notNull().default("hras-2026"),
     passType: passTypeEnum("pass_type").notNull(),
     attendeeType: attendeeTypeEnum("attendee_type").notNull(),
     quantity: integer("quantity").notNull().default(1),
